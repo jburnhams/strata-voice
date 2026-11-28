@@ -11,8 +11,9 @@ import datetime
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 
-from sqlalchemy import Engine, bindparam, create_engine, text
+from sqlalchemy import Engine, bindparam, text
 from sqlalchemy.exc import DBAPIError
+from strata_python.db.engine import make_engine
 
 from stratavoice import settings
 
@@ -58,7 +59,9 @@ def engine(own: Engine) -> Engine:
     """The database to read from: the `writing_url` setting, else the app's own (`own`). The caller disposes of a
     new one (`own` is returned as it is, so compare before disposing)."""
     url = settings.writing_url()
-    return create_engine(url) if url else own
+    # bounded like every app's engine (strata-python's pool), without the 2 min statement limit: a build reads every
+    # message of the source in one query, which can take longer than that on a big takeout
+    return make_engine(url, statement_s=0) if url else own
 
 
 def when(v: object) -> datetime.datetime:
