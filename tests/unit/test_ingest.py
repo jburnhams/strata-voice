@@ -6,7 +6,7 @@ import os
 from typing import Any
 
 import pytest
-from sqlalchemy import Engine, select
+from sqlalchemy import Engine, event, select
 from sqlalchemy.orm import Session
 from strata_python import media
 from strata_python.clients import models as sm
@@ -350,3 +350,27 @@ def test_sentences_of_one_upload_page_in_the_order_said(
     assert first.next is not None
     rest = studio.takes_page(db_session, after=int(first.next), upload=up.id).items
     assert [t.prompt_text for t in first.items + rest] == [text for _, _, text in RECORDING]
+
+
+def test_no_connection_is_held_while_strata_models_works(
+    db_session: Session, db_engine: Engine, consented: None, queue: Queue, heard_all: FakeModels, tmp_path: Any
+):
+    """Every stage commits before it waits on strata-models (the whole recording's words, the voices, each sentence's
+    words): the shared Postgres ends a session left idle in a transaction for 2 min (strata-python's pool), and a job
+    that held one for an hour's transcription starved the other apps."""
+    out: set[int] = set()  # the pool's connections checked out now (by events: SQLite's StaticPool keeps no count)
+    event.listen(db_engine, "checkout", lambda _c, record, _p: out.add(id(record)))
+    event.listen(db_engine, "checkin", lambda _c, record: out.discard(id(record)))
+    held: dict[str, list[int]] = {}
+    for role, given in list(heard_all.results.items()):
+
+        def answering(params: Any, role: str = role, given: Any = given) -> Any:
+            held.setdefault(role, []).append(len(out))  # asked while the job waits on this role
+            return given(params) if callable(given) else given
+
+        heard_all.results[role] = answering
+    _bring(db_session, queue, tmp_path)
+    db_session.close()
+    assert _run(queue, db_engine).state == "done"
+    assert set(held) == {"transcribe", "speaker-embedding"}
+    assert held == {role: [0] * len(n) for role, n in held.items()}
