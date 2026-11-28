@@ -5,13 +5,13 @@ Newest first, grouped by day. One entry per change, in the same commit or PR as 
 ## 2026-11-28
 
 **No transaction held while strata-models or ffmpeg works (branch `claude/project-thread-vxhse0`)**
-strata-python's next release (PR #97) bounds every Postgres pool and has the shared server end a session left idle in a transaction for 2 min. Jonathan asked for every app on the shared database to take the same pool. An upload's job, scoring a take and writing prompts held the session's transaction while they waited on strata-models (up to an hour for a long recording) or ffmpeg, so they would have been ended mid-job.
+strata-python 0.2.28 (PR #97) bounds every Postgres pool and has the shared server end a session left idle in a transaction for 2 min. Jonathan asked for every app on the shared database to take the same pool. An upload's job, scoring a take and writing prompts held the session's transaction while they waited on strata-models (up to an hour for a long recording) or ffmpeg, so they would have been ended mid-job.
 - `src/stratavoice/ingest.py`: `process` commits before levelling with ffmpeg, and reads the reference takes and commits before strata-models measures the voices (the transcription already followed a commit).
 - `src/stratavoice/scoring.py`: `score` reads what the verdict needs from the take and prompt, commits, then measures and transcribes, and writes the results after.
 - `src/stratavoice/writer.py`: `write` commits the coverage reads before asking the writer.
 - `src/stratavoice/writing/source.py`: a separate writing source's engine is made by strata-python's `make_engine` (the bounded pool) with no statement limit, since a build reads the whole source in one query.
 - `tests/unit/test_ingest.py`: **new** test that no connection is checked out while strata-models answers any of an upload's jobs (it fails on the old code).
-- `pyproject.toml`, `uv.lock`: strata-python from PR #97's commit through `[tool.uv.sources]` until 0.2.28 is on PyPI.
+- `pyproject.toml`, `uv.lock`: strata-python `>=0.2.28` from PyPI (locked at 0.2.29), the release with PR #97.
 - Left as it is: `GET /api/takes/{id}/audio` still looks the take up, because a person plays one take at a time. A corpus build on the app's own database is still under the 2 min statement limit; if a build's read is slower than that, it needs its own engine.
 
 **strata-voice: nothing marked assisted by default (branch `claude/project-thread-l0qkez`)**
