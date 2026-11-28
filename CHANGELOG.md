@@ -4,6 +4,11 @@ Newest first, grouped by day. One entry per change, in the same commit or PR as 
 
 ## 2026-11-28
 
+**strata-voice: rejoin the line breaks a mail client added (PR #10, branch `claude/writing-rejoin-wraps`; this entry added afterwards)**
+Jonathan: "try to detect and rejoin fixed line widths - especially if it breaks words". Measured on the real mail first: clients broke lines at spaces, and almost never inside a word, so breaks are rejoined with a space and no word mending is attempted.
+- `src/stratavoice/writing/clean.py`: `wrap_width` finds a mail's wrap width (40 to 100 characters, where at least 40% of the lines with a space end within 12 of it); `clean_email(..., rejoin=True)` records each client break as a `wrap` span, put back as one space, when the next word would not have fitted (or is 20 characters or more, a link). Blank lines, short lines (a sign-off), list items, indented and quoted lines keep their breaks. Signatures are learnt from the unjoined text (`rejoin=False`).
+- `src/stratavoice/writing/corpus.py`: learns signatures with `rejoin=False`. `web/src/api.ts`: names the `wrap` span ("a line break the mail app added"). `tests/unit/test_writing_clean.py`: wrapped mail, a link, the person's own breaks, `wrap_width`'s edges, `rejoin=False`.
+- `docs/written-voice.md`: the rule.
 **No transaction held while strata-models or ffmpeg works (branch `claude/project-thread-vxhse0`)**
 strata-python's next release (PR #97) bounds every Postgres pool and has the shared server end a session left idle in a transaction for 2 min. Jonathan asked for every app on the shared database to take the same pool. An upload's job, scoring a take and writing prompts held the session's transaction while they waited on strata-models (up to an hour for a long recording) or ffmpeg, so they would have been ended mid-job.
 - `src/stratavoice/ingest.py`: `process` commits before levelling with ffmpeg, and reads the reference takes and commits before strata-models measures the voices (the transcription already followed a commit).
