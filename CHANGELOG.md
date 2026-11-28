@@ -4,6 +4,11 @@ Newest first, grouped by day. One entry per change, in the same commit or PR as 
 
 ## 2026-11-28
 
+**strata-python 0.2.28 from PyPI (branch `claude/project-thread-vxhse0`)**
+PR #11 merged while it still took strata-python from PR #97's commit; 0.2.28 is that change released.
+
+- `pyproject.toml`, `uv.lock`: `[tool.uv.sources]` is gone and the floor is `strata-python[db]>=0.2.28,<0.3` (locked at 0.2.29).
+
 **strata-voice: rejoin the line breaks a mail client added (PR #10, branch `claude/writing-rejoin-wraps`; this entry added afterwards)**
 Jonathan: "try to detect and rejoin fixed line widths - especially if it breaks words". Measured on the real mail first: clients broke lines at spaces, and almost never inside a word, so breaks are rejoined with a space and no word mending is attempted.
 - `src/stratavoice/writing/clean.py`: `wrap_width` finds a mail's wrap width (40 to 100 characters, where at least 40% of the lines with a space end within 12 of it); `clean_email(..., rejoin=True)` records each client break as a `wrap` span, put back as one space, when the next word would not have fitted (or is 20 characters or more, a link). Blank lines, short lines (a sign-off), list items, indented and quoted lines keep their breaks. Signatures are learnt from the unjoined text (`rejoin=False`).
