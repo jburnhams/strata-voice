@@ -166,13 +166,18 @@ def transcribe(
 def score(
     db: Session, t: Take, p: Prompt, path: str, priority: sm.Priority = "high", wait: float = ASR_WAIT_SECONDS
 ) -> None:
-    """Judge the take at `path` and store the verdict on its row (committed). Scoring again replaces the old one."""
+    """Judge the take at `path` and store the verdict on its row (committed). Scoring again replaces the old one.
+    The session's transaction is committed before strata-models is asked (up to `wait` seconds, minutes for an
+    upload's sentences), so no connection is held idle in a transaction meanwhile: the shared Postgres ends one left so
+    for 2 min (strata-python's pool). What the verdict needs from the rows is read first; they are written after."""
+    similarity, kind, text = t.speaker_similarity, p.kind, p.text
+    db.commit()
     levels = measure(path)
     found = level_problems(levels)
-    if t.speaker_similarity is not None and t.speaker_similarity < MIN_SPEAKER_SIMILARITY:
+    if similarity is not None and similarity < MIN_SPEAKER_SIMILARITY:
         found.append("speaker")
-    t.peak_db, t.noise_db, t.speech_db, t.clipped = levels.peak_db, levels.noise_db, levels.speech_db, levels.clipped
     heard = transcribe(path, priority, wait)
+    t.peak_db, t.noise_db, t.speech_db, t.clipped = levels.peak_db, levels.noise_db, levels.speech_db, levels.clipped
     t.transcript = t.asr_model = t.wer = t.speech_start = t.speech_end = None
     if heard is not None:
         transcript, t.asr_model = heard
@@ -182,8 +187,8 @@ def score(
             found.append("no_speech")
         else:
             run = words
-            if p.kind != curriculum.FREE_TALK:
-                reading = find(p.text, [w.word for w in words])
+            if kind != curriculum.FREE_TALK:
+                reading = find(text, [w.word for w in words])
                 run = words[reading.start : reading.end] or words
                 t.wer = wer = round(reading.errors.wer, 4)
                 if wer > MAX_WER:

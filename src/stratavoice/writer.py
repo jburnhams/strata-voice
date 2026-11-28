@@ -174,6 +174,9 @@ def write(db: Session, count: int = DEFAULT_COUNT) -> Written:
         "schema": SCHEMA,
         "max_tokens": MAX_TOKENS,
     }
+    # the writer takes a minute or more: end the reads first, so no connection waits idle in a transaction (the shared
+    # Postgres ends one after 2 min, strata-python's pool); the prompts are written in a new one below
+    db.commit()
     try:
         result, made = sm.run_with_provenance(ROLE, params, APP, timeout=WAIT_SECONDS)
     except sm.Unavailable as e:

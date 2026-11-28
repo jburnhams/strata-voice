@@ -452,10 +452,14 @@ def process(db: Session, upload_id: int, stopping: Callable[[], bool] = lambda: 
     u = _upload(db, upload_id)
     _remove_sentences(db, u)
     original = inside(u.root, u.path)
+    levelled = os.path.join(_folder(u), "normalized.wav")
+    # No transaction is held across ffmpeg or a strata-models job below: the shared Postgres ends a session left idle in
+    # one for 2 min (strata-python's pool). Each step reads what it needs, commits, then waits.
+    db.commit()
     report_progress(0, None, "Decoding and levelling", "decode")
     info = media.probe(original)
-    levelled = os.path.join(_folder(u), "normalized.wav")
-    u.gain_db = level(original, levelled, None if info.audio is None else info.audio.sample_rate)
+    gain = level(original, levelled, None if info.audio is None else info.audio.sample_rate)
+    u.gain_db = gain
     u.normalized = os.path.relpath(levelled, u.root).replace(os.sep, "/")
     seconds = u.seconds = round(read_wav(levelled).seconds, 3)
     db.commit()
@@ -470,7 +474,9 @@ def process(db: Session, upload_id: int, stopping: Callable[[], bool] = lambda: 
     if stopping():
         return {"sentences": 0, "stopped": True}
 
-    vectors = _embed([(levelled, (s.start, s.end)) for s in found] + _references(db)) if found else None
+    references = _references(db) if found else []
+    db.commit()  # the reads end before strata-models measures the voices (no transaction held across a model job)
+    vectors = _embed([(levelled, (s.start, s.end)) for s in found] + references) if found else None
     if vectors is None:  # nothing to compare, or strata-models could not measure voices
         similarity: list[float | None] = [None] * len(found)
         u.speaker_reference = None
