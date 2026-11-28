@@ -4,6 +4,12 @@ Newest first, grouped by day. One entry per change, in the same commit or PR as 
 
 ## 2026-11-28
 
+**strata-voice: rejoin the line breaks a mail client added (PR #10, branch `claude/writing-rejoin-wraps`; this entry added afterwards)**
+Jonathan: "try to detect and rejoin fixed line widths - especially if it breaks words". Measured on the real mail first: clients broke lines at spaces, and almost never inside a word, so breaks are rejoined with a space and no word mending is attempted.
+- `src/stratavoice/writing/clean.py`: `wrap_width` finds a mail's wrap width (40 to 100 characters, where at least 40% of the lines with a space end within 12 of it); `clean_email(..., rejoin=True)` records each client break as a `wrap` span, put back as one space, when the next word would not have fitted (or is 20 characters or more, a link). Blank lines, short lines (a sign-off), list items, indented and quoted lines keep their breaks. Signatures are learnt from the unjoined text (`rejoin=False`).
+- `src/stratavoice/writing/corpus.py`: learns signatures with `rejoin=False`. `web/src/api.ts`: names the `wrap` span ("a line break the mail app added"). `tests/unit/test_writing_clean.py`: wrapped mail, a link, the person's own breaks, `wrap_width`'s edges, `rejoin=False`.
+- `docs/written-voice.md`: the rule.
+
 **strata-voice: nothing marked assisted by default (branch `claude/project-thread-l0qkez`)**
 The trial build on the live view marked everything since 2022-11-30 as possibly written with AI help. Jonathan: his email, texts and chats had little AI help ("i've mostly used it for coding"), so the default now marks nothing. This corrects the earlier entry below, which gave 2022-11-30 as the default. He is happy for personal details to go to a cloud model, just not into GitHub, so nothing is masked. Rejoining wrapped mail is #10, measured on the live view, rather than a second version here.
 - `src/stratavoice/settings.py`: `assistant_since` defaults to blank; a day can still be set.
