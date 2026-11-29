@@ -192,3 +192,13 @@ def test_rejoin_off_keeps_every_break() -> None:
     got, spans = clean.clean_email(WRAPPED, rejoin=False)
     assert got == WRAPPED
     assert spans == []
+
+
+def test_a_lead_in_without_its_colon_goes_with_the_quote() -> None:
+    text = "I'll look into that, it may take too long.\n\n2009/8/24 Sam Smith <sam@example.org>\n\n> Hi,\n> Can you zip them?\n"
+    cut(text, "I'll look into that, it may take too long.", "quote")
+
+
+def test_a_date_and_address_line_of_the_persons_own_stays_without_a_quote() -> None:
+    text = "Meet on 2009/8/24 at <sam@example.org>\nThanks"
+    cut(text, text)

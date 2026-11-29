@@ -45,6 +45,8 @@ LEAD_IN = re.compile(r"\s*\S.{0,250}:\s*", re.S)
 LEAD_IN_SENDER = re.compile(
     r"\d{1,4}[/.\-]\d{1,2}[/.\-]\d{1,4}|<[^<>\s]*@|\S@\S|\b(wrote|writes|schrieb|écrit|escribió|scrisse)\b", re.I
 )
+# Old Gmail sometimes left the colon off: "2009/8/24 Sam Smith <sam@example.org>", a date, a name and an address.
+LEAD_IN_BARE = re.compile(r"\s*\d{1,4}[/.\-]\d{1,2}[/.\-]\d{1,4}\s.{0,200}<[^<>\s]+@[^<>\s]+>\s*")
 LEAD_IN_START = re.compile(r"\s*(\d{1,4}[/.\-]\d|(On|Am|Le|El|Il)\b)")  # how a wrapped lead-in starts
 ORIGINAL = re.compile(r"\s*-{2,}\s*Original Message\s*-{2,}\s*", re.I)
 FORWARDED = re.compile(r"\s*(-{3,}\s*Forwarded message\s*-{3,}|Begin forwarded message:)\s*", re.I)
@@ -105,7 +107,9 @@ def _attribution(ls: list[tuple[int, str]], i: int) -> int:
 
 
 def _is_lead_in(line: str) -> bool:
-    return bool(LEAD_IN.fullmatch(line) and LEAD_IN_SENDER.search(line) and not QUOTED.match(line))
+    if QUOTED.match(line):
+        return False
+    return bool((LEAD_IN.fullmatch(line) and LEAD_IN_SENDER.search(line)) or LEAD_IN_BARE.fullmatch(line))
 
 
 def _lead_in(ls: list[tuple[int, str]], i: int) -> int:
