@@ -329,6 +329,35 @@ def test_a_batch_strata_models_cannot_take_names_the_step(
         pilot.judge(db_session)
 
 
+def test_a_batch_is_waited_on_through_a_restart_of_strata_models(
+    db_session: Session, writing_source: Source, served: FakeModels, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(pilot, "PER_MEDIUM", 1)
+    monkeypatch.setattr(pilot, "MEDIUMS", ("chat-direct",))
+    tasks_ready(db_session, writing_source, per_medium=1)
+    pilot.draw(db_session, writing_source.engine)
+    drafted = served.results["write"]
+    restarts: list[float] = []
+
+    def restarting(params: dict[str, Any]) -> Any:
+        if not restarts:
+            served.down = True  # stopped just as the first draft came back
+        return drafted(params) if callable(drafted) else drafted
+
+    def back_up(seconds: float) -> None:  # the clock is the true external here
+        restarts.append(seconds)
+        served.down = False
+
+    served.results["write"] = restarting
+    monkeypatch.setattr(pilot.time, "sleep", back_up)
+    assert pilot.draft(db_session, writing_source.engine).drafts == len(pilot.ARMS)
+    assert restarts == [pilot.RESTART_POLL]
+    monkeypatch.setattr(pilot, "RESTART_WAIT", 0)  # down for good: said, not waited on forever
+    served.down = True
+    with pytest.raises(sm.Unavailable):
+        pilot._through_restarts(lambda: sm.request("GET", "/api/jobs/1"))  # pyright: ignore[reportPrivateUsage]
+
+
 def test_a_failed_or_empty_answer_names_the_step(
     db_session: Session, writing_source: Source, served: FakeModels, monkeypatch: pytest.MonkeyPatch
 ) -> None:

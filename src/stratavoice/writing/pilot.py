@@ -32,14 +32,16 @@ from __future__ import annotations
 
 import contextlib
 import datetime
+import functools
 import hashlib
 import json
 import logging
 import math
 import random
+import time
 from collections import defaultdict
 from collections.abc import Callable, Generator, Iterable, Iterator, Sequence
-from typing import Any
+from typing import Any, TypeVar
 
 from sqlalchemy import Engine, func, or_, select
 from sqlalchemy.orm import Session
@@ -54,6 +56,7 @@ from stratavoice.writing import source as sources
 log = logging.getLogger(__name__)
 
 APP = "strata-voice"
+_T = TypeVar("_T")
 WRITE, EMBED, JUDGE = "write", "text-embed", "judge-text"
 JUDGE_MODEL = "gemini-3.8-flash-api"  # another family than the `write` role's Claude, so it does not prefer its own
 SEED = "pilot-2026-11-29"  # every draw below is a hash of this and a key: the same tasks, sides and order every run
@@ -80,6 +83,10 @@ WAIT_SECONDS = 600
 # Drafts and verdicts go to strata-models in one call each, so a Claude model answers them through its batch API all
 # at once (at 2 minutes a call one by one, 150 drafts took 5 hours); a batch is answered within 24 hours.
 BATCH_WAIT = 24 * 3600
+# strata-models is restarted when it is deployed; the jobs it holds survive that, so a wait goes on through a restart
+# of up to `RESTART_WAIT` seconds instead of losing the batch (twice on the first real draft).
+RESTART_WAIT = 600
+RESTART_POLL = 10
 # Output budgets are generous because the cloud models think before they answer and the thinking counts against
 # max_tokens: at 400 a brief ran out before any text 2 times in 10 on the first real draw (finish max_tokens).
 MAX_TOKENS = 8000
@@ -295,15 +302,27 @@ def _each(
         raise PilotFailed(f"strata-models refused the work, so {what}: {e}") from None
     for job_id in ids:
         try:
-            result = sm.wait(job_id, BATCH_WAIT)
+            result = _through_restarts(functools.partial(sm.wait, job_id, BATCH_WAIT))
         except TimeoutError:
             yield "strata-models took too long"
             continue
         except sm.JobFailed as e:
             yield str(e)
             continue
-        job = sm.request("GET", f"/api/jobs/{job_id}")
+        job = _through_restarts(functools.partial(sm.request, "GET", f"/api/jobs/{job_id}"))
         yield result, str(job.get("model") or model or role)
+
+
+def _through_restarts(call: Callable[[], _T]) -> _T:
+    """`call`, tried again every `RESTART_POLL` seconds while strata-models is down, for up to `RESTART_WAIT`."""
+    end = time.monotonic() + RESTART_WAIT
+    while True:
+        try:
+            return call()
+        except sm.Unavailable:
+            if time.monotonic() >= end:
+                raise
+            time.sleep(RESTART_POLL)
 
 
 def _failed(what: str, failures: list[str], of: int) -> PilotFailed:
