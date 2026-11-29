@@ -242,6 +242,28 @@ def test_drafting_needs_tasks_and_strata_models(
         pilot.draw(db_session, writing_source.engine)
 
 
+def test_a_brief_cut_off_before_any_text_is_a_refused_try_and_the_draw_goes_on(
+    db_session: Session, writing_source: Source, served: FakeModels, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(pilot, "PER_MEDIUM", 1)
+    monkeypatch.setattr(pilot, "MEDIUMS", ("chat-direct",))
+    answered(writing_source, row(db_session, "chat-direct", "dev", day=0))
+    answered(writing_source, row(db_session, "chat-direct", "dev", day=1))
+    for _ in range(pilot.BRIEF_TRIES + 1):  # the first reply's every try, then the second reply's first
+        served.fail("empty response (finish max_tokens)", role="write")
+    served.results["write"] = {"text": BRIEF}
+    drawn = pilot.draw(db_session, writing_source.engine)
+    assert drawn.refused_briefs == 1
+    assert drawn.added == {"chat-direct": 1}
+    briefs = [j["params"] for j in served.jobs if j["role"] == "write"]
+    assert all(b["max_tokens"] == pilot.BRIEF_TOKENS and b["effort"] == "low" for b in briefs)
+    served.fail("CUDA out of memory", role="write")  # any other failure still stops the draw, named
+    monkeypatch.setattr(pilot, "PER_MEDIUM", 2)
+    answered(writing_source, row(db_session, "chat-direct", "dev", day=2))
+    with pytest.raises(pilot.PilotFailed, match="no brief was written: CUDA out of memory"):
+        pilot.draw(db_session, writing_source.engine)
+
+
 def test_a_failed_or_empty_answer_names_the_step(
     db_session: Session, writing_source: Source, served: FakeModels, monkeypatch: pytest.MonkeyPatch
 ) -> None:

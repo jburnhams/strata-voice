@@ -77,7 +77,11 @@ CONTEXT_LINES = 8
 CONTEXT_HOURS = 12
 EMBED_BATCH = 64
 WAIT_SECONDS = 600
-MAX_TOKENS = 1200
+# Output budgets are generous because the cloud models think before they answer and the thinking counts against
+# max_tokens: at 400 a brief ran out before any text 2 times in 10 on the first real draw (finish max_tokens).
+MAX_TOKENS = 8000
+BRIEF_TOKENS = 4000
+JUDGE_TOKENS = 4000
 BOOTSTRAP = 2000
 REFERENCES = 10  # the person's own messages the model judge is shown, per medium, to know whose voice it is
 
@@ -125,6 +129,10 @@ JUDGE_SCHEMA: dict[str, Any] = {
 
 class PilotFailed(ValueError):
     """A step of the pilot could not finish (a 400 with the sentence)."""
+
+
+class Truncated(PilotFailed):
+    """The model spent its whole output budget (on thinking, mostly) before it wrote an answer."""
 
 
 class Turn(ApiModel):
@@ -265,6 +273,8 @@ def _call(role: str, params: dict[str, Any], what: str, model: str | None = None
     except TimeoutError:
         raise PilotFailed(f"strata-models took too long, so {what}. Try again.") from None
     except sm.JobFailed as e:
+        if "finish max_tokens" in str(e):
+            raise Truncated(f"strata-models ran out of output before answering, so {what}: {e}") from None
         raise PilotFailed(f"strata-models failed, so {what}: {e}") from None
     return result, made.model or (model or role)
 
@@ -313,12 +323,21 @@ def _brief(w: Writing, turns: list[Turn]) -> tuple[str, str] | None:
     """A brief of the reply's facts that shares no `BRIEF_RUN`-word run with it, or None after `BRIEF_TRIES`."""
     ask = f"The message:\n\n{w.text}"
     for _ in range(BRIEF_TRIES):
-        result, model = _call(WRITE, {"prompt": ask, "system": BRIEF_SYSTEM, "max_tokens": 400}, "no brief was written")
+        try:
+            result, model = _call(
+                WRITE,
+                {"prompt": ask, "system": BRIEF_SYSTEM, "max_tokens": BRIEF_TOKENS, "effort": "low"},
+                "no brief was written",
+            )
+        except Truncated:
+            # One reply out of many: a brief that never came is a refused try, not a reason to stop the whole draw.
+            log.info("brief for %s ran out of output before answering", w.key)
+            continue
         brief = _text(result)
         if brief and not shares_run(brief, w.text):
             return brief, model
         ask += f"\n\nYour last brief copied the message's wording. Write it again in other words:\n\n{brief}"
-    log.info("brief for %s refused: it kept the reply's wording", w.key)
+    log.info("brief for %s refused after %d tries", w.key, BRIEF_TRIES)
     return None
 
 
@@ -769,7 +788,7 @@ def _judge(db: Session, model: str, progress: Callable[..., None]) -> Judged:
             db.commit()
             result, used = _call(
                 JUDGE,
-                {"prompt": ask, "system": JUDGE_SYSTEM, "schema": JUDGE_SCHEMA, "max_tokens": 600},
+                {"prompt": ask, "system": JUDGE_SYSTEM, "schema": JUDGE_SCHEMA, "max_tokens": JUDGE_TOKENS},
                 "the pairs were not judged",
                 model=model,
             )
