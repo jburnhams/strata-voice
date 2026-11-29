@@ -220,7 +220,7 @@ def test_rejoin_off_keeps_every_break() -> None:
         ("Synchronization Log:", "16:45:39 Microsoft Office Outlook 11.0\n16:45:39 Synchronizing Mailbox"),
         (None, "Please complete code reviews for the following commits: r1, r2"),
         ("Plan", "I've shared a document with you: Plan\nOpen in Docs"),
-        ("Photos", "You are invited to view my album. Here is your invitation to view the Bonfire album."),
+        ("Invitation to view Bonfire night", "https://picasaweb.google.com/x"),
         ("Out of Office AutoReply: plans", "I am away until Monday."),
         ("Automatic reply: plans", "Away."),
         ("Accepted: Team lunch", ""),
@@ -239,6 +239,7 @@ def test_mail_a_program_sent(subject: str | None, text: str) -> None:
         (None, "My out of office was wrong, sorry."),
         ("Invitation: Walk @ Sat", "You have been invited to the following event. Bring boots, it gets muddy."),
         ("tentative enquiry", "Is the room free on the 3rd?"),
+        ("Re: Plan", "Looks good, two changes.\nI've shared a document with you: Plan"),
     ],
 )
 def test_mail_the_person_wrote(subject: str | None, text: str) -> None:

@@ -265,7 +265,7 @@ def _emails(src: Engine, rows: list[Written]) -> tuple[list[Entry], int]:
             recipients=len(addresses) or None,
             group=_hash(EMAIL, w.conversation_id) if w.conversation_id else _hash(EMAIL, "row", w.source_id),
         )
-        if clean.automated(w.subject, w.text):
+        if clean.automated(w.subject, kept):  # the kept text: a template quoted under a reply is not the reply
             e.flags.append("automated")
         parent = replied.get(w.in_reply_to or "")
         if parent and clean.leaks(kept, parent):

@@ -303,11 +303,9 @@ CODE_REVIEW = re.compile(
     r"following commits",
     re.I | re.S,
 )
-SHARED = re.compile(
-    r"I've shared an? (document|file|folder|album)\b.{0,40}? with you|invitation to view .{0,60}album", re.I
-)
+SHARED = re.compile(r"\s*I've shared an? (document|file|folder)\b.{0,40}? with you", re.I)  # how a notice opens
 AUTO_SUBJECT = re.compile(
-    r"\s*(Out of (the )?Office\b|Automatic reply:|Auto(matic)?[- ]?reply\b|Synchronization Log:"
+    r"\s*(Out of (the )?Office\b|Automatic reply:|Auto(matic)?[- ]?reply\b|Synchronization Log:|Invitation to view\b"
     r"|(Accepted|Declined|Tentative|Tentatively Accepted):)",
     re.I,
 )
@@ -321,7 +319,7 @@ def automated(subject: str | None, text: str) -> bool:
         or AUTO_SUBJECT.match(subject)
         or COMMIT_MAIL.search(text)
         or CODE_REVIEW.search(text)
-        or SHARED.search(text)
+        or SHARED.match(text)
     )
 
 
