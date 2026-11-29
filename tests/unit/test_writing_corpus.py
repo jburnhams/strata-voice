@@ -80,6 +80,18 @@ def test_the_persons_own_lines_with_no_words_are_not_another_person(
     assert w.parts == 2
 
 
+def test_who_the_person_is_is_learnt_per_platform(db_session: Session, writing_source: Source) -> None:
+    # A line of someone else's on one platform can share its id with one of the person's on another.
+    s = writing_source
+    sid = s.mine("a line of mine on the other app, long enough", at(0), platform="telegram", conversation="t")
+    s.theirs("sam", at(1), conversation="g", sid=sid)
+    s.theirs("alex", at(2), conversation="g")
+    s.mine("hello all of you, what time are we meeting?", at(3), conversation="g")
+    build(db_session, s)
+    w = next(w for w in rows(db_session) if w.platform == "whatsapp")
+    assert w.medium == "chat-group"
+
+
 def test_a_chat_with_more_than_one_other_person_is_a_group(db_session: Session, writing_source: Source) -> None:
     s = writing_source
     s.theirs("sam", at(0), conversation="g")

@@ -223,10 +223,12 @@ def _chats(src: Engine, rows: list[Written]) -> Iterator[Entry]:
     # Who the person is in each platform's timelines: the senders of their own lines ("me", their name). Their lines
     # with no words (photos, stickers, deleted messages) are in the timeline but not in what they wrote, and counted
     # as another person they made a chat with one person a group (measured: 183 of 302 WhatsApp chats).
-    ids = {w.source_id for w in rows}
+    ids = {(w.platform, w.source_id) for w in rows}  # ids are only unique within a platform
     own: dict[str, set[str]] = defaultdict(set)
     for (platform, _), lines in timelines.items():
-        own[platform].update(line.sender for line in lines if line.source_id in ids and line.sender is not None)
+        own[platform].update(
+            line.sender for line in lines if (platform, line.source_id) in ids and line.sender is not None
+        )
     for (platform, conv), mine in by_conv.items():
         lines = timelines.get((platform, conv), [])
         me = frozenset(own[platform])
