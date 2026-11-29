@@ -16,7 +16,7 @@ import shutil
 import sys
 import uuid
 from collections.abc import Sequence
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from strata_python import cli as shared
 
@@ -242,6 +242,63 @@ def cmd_writing_export(args: argparse.Namespace) -> int:
     return 0
 
 
+def _with_source(run: Any) -> Any:
+    """Run `run(session, source engine)` on the app's database and the writing source (writing_url, else the same)."""
+    from sqlalchemy.orm import Session
+
+    from stratavoice.writing import source as sources
+
+    engine = db.PROJECT.open(default=db.default_url())
+    src = sources.engine(engine)
+    try:
+        with Session(engine) as s:
+            return run(s, src)
+    finally:
+        if src is not engine:
+            src.dispose()
+        engine.dispose()
+
+
+def cmd_writing_pilot(args: argparse.Namespace) -> int:
+    from stratavoice.writing import pilot as trial
+
+    if args.step == "draw":
+        drawn = _with_source(trial.draw)
+        print("  tasks: " + ", ".join(f"{m} {n} (+{drawn.added[m]})" for m, n in drawn.tasks.items()))
+        print(f"  briefs refused for keeping the reply's wording: {drawn.refused_briefs}")
+        return 0
+    if args.step == "draft":
+        done = _with_source(trial.draft)
+        cost = f", ${done.cost_usd:.2f}" if done.cost_usd is not None else ""
+        print(f"  {done.drafts} draft(s) written, {done.pairs} pair(s) made{cost}")
+        return 0
+    if args.step == "judge":
+        from sqlalchemy.orm import Session
+
+        engine = db.PROJECT.open(default=db.default_url())
+        try:
+            with Session(engine) as s:
+                judged = trial.judge(s, args.model or trial.JUDGE_MODEL)
+        finally:
+            engine.dispose()
+        print(f"  {judged.verdicts} verdict(s) by {judged.judge}")
+        return 0
+    with db.session() as s:
+        got = trial.summary(s)
+    if args.json:
+        print(json.dumps(got.model_dump(mode="json"), indent=1))
+        return 0
+    print("  tasks: " + ", ".join(f"{m} {n}" for m, n in got.tasks.items()))
+    print(f"  {got.drafts} drafts, {got.pairs} pairs, {got.judged} judged")
+    for r in got.results:
+        if r.medium is None:
+            rate = "-" if r.send.rate is None else f"{r.send.rate:.0%} ({r.send.low:.0%} to {r.send.high:.0%})"
+            print(f"  {r.first} vs {r.second}: {r.judged}/{r.pairs} judged; would send {r.first}: {rate}")
+    for j in got.judges:
+        print(f"  judge {j.judge}: {j.consistent}/{j.pairs} consistent both ways, send agrees {j.send_agree}")
+    return 0
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="strata-voice")
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -294,6 +351,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     we.add_argument("-o", "--out", help="file to write (default: standard output)")
     we.add_argument("--trivial", action="store_true", help="include the trivial rows too")
     we.set_defaults(fn=cmd_writing_export)
+    wp = wsub.add_parser("pilot", help="step 2's pilot: draw the tasks, draft every arm, judge, read the results")
+    wp.add_argument("step", choices=("draw", "draft", "judge", "results"))
+    wp.add_argument("--model", help="judge: the model judge (default: writing/pilot.py JUDGE_MODEL, another family)")
+    wp.add_argument("--json", action="store_true", help="results: as JSON")
+    wp.set_defaults(fn=cmd_writing_pilot)
     shared.add_set(sub, settings.SETTINGS)
     shared.add_serve(sub, run_server, default_port=8370)
     shared.add_openapi(sub, create_app)

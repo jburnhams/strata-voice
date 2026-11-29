@@ -15,6 +15,55 @@
     "title": "CheckIn",
     "type": "object"
    },
+   "ContrastResult": {
+    "description": "One contrast (`first` against `second`), over all tasks (`medium` null) or one medium's.",
+    "properties": {
+     "first": {
+      "title": "First",
+      "type": "string"
+     },
+     "judged": {
+      "title": "Judged",
+      "type": "integer"
+     },
+     "like": {
+      "$ref": "#/components/schemas/Tally"
+     },
+     "medium": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Medium"
+     },
+     "pairs": {
+      "title": "Pairs",
+      "type": "integer"
+     },
+     "second": {
+      "title": "Second",
+      "type": "string"
+     },
+     "send": {
+      "$ref": "#/components/schemas/Tally"
+     }
+    },
+    "required": [
+     "first",
+     "second",
+     "medium",
+     "pairs",
+     "judged",
+     "send",
+     "like"
+    ],
+    "title": "ContrastResult",
+    "type": "object"
+   },
    "Count": {
     "description": "Rows by one value (a split, a year, a flag).",
     "properties": {
@@ -169,6 +218,40 @@
      }
     },
     "title": "HTTPValidationError",
+    "type": "object"
+   },
+   "JudgeAgreement": {
+    "description": "How often the model judge (both orders agreeing) chose as the person did, over the pairs both answered.",
+    "properties": {
+     "consistent": {
+      "title": "Consistent",
+      "type": "integer"
+     },
+     "judge": {
+      "title": "Judge",
+      "type": "string"
+     },
+     "like_agree": {
+      "title": "Like Agree",
+      "type": "integer"
+     },
+     "pairs": {
+      "title": "Pairs",
+      "type": "integer"
+     },
+     "send_agree": {
+      "title": "Send Agree",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "judge",
+     "pairs",
+     "consistent",
+     "send_agree",
+     "like_agree"
+    ],
+    "title": "JudgeAgreement",
     "type": "object"
    },
    "MediumCount": {
@@ -425,6 +508,127 @@
      "total"
     ],
     "title": "Page[WritingOut]",
+    "type": "object"
+   },
+   "PairIn": {
+    "description": "The person's answers to a pilot pair: \"Which would you rather send?\" and \"Which sounds more like you?\", each\n`left`, `right`, `tie` or `neither` (writing.pilot.SIDES).",
+    "properties": {
+     "like": {
+      "title": "Like",
+      "type": "string"
+     },
+     "send": {
+      "title": "Send",
+      "type": "string"
+     }
+    },
+    "required": [
+     "send",
+     "like"
+    ],
+    "title": "PairIn",
+    "type": "object"
+   },
+   "PairOut": {
+    "description": "A pair to judge, blind: the conversation and the two replies, `left` and `right`, never which arm wrote them.",
+    "properties": {
+     "context": {
+      "items": {
+       "$ref": "#/components/schemas/Turn"
+      },
+      "title": "Context",
+      "type": "array"
+     },
+     "id": {
+      "title": "Id",
+      "type": "integer"
+     },
+     "left": {
+      "title": "Left",
+      "type": "string"
+     },
+     "medium": {
+      "title": "Medium",
+      "type": "string"
+     },
+     "position": {
+      "title": "Position",
+      "type": "integer"
+     },
+     "right": {
+      "title": "Right",
+      "type": "string"
+     },
+     "subject": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Subject"
+     }
+    },
+    "required": [
+     "id",
+     "medium",
+     "subject",
+     "context",
+     "left",
+     "right",
+     "position"
+    ],
+    "title": "PairOut",
+    "type": "object"
+   },
+   "PilotSummary": {
+    "description": "Where the pilot is: tasks drawn per medium, drafts written, pairs made and judged, and the results so far.",
+    "properties": {
+     "drafts": {
+      "title": "Drafts",
+      "type": "integer"
+     },
+     "judged": {
+      "title": "Judged",
+      "type": "integer"
+     },
+     "judges": {
+      "items": {
+       "$ref": "#/components/schemas/JudgeAgreement"
+      },
+      "title": "Judges",
+      "type": "array"
+     },
+     "pairs": {
+      "title": "Pairs",
+      "type": "integer"
+     },
+     "results": {
+      "items": {
+       "$ref": "#/components/schemas/ContrastResult"
+      },
+      "title": "Results",
+      "type": "array"
+     },
+     "tasks": {
+      "additionalProperties": {
+       "type": "integer"
+      },
+      "title": "Tasks",
+      "type": "object"
+     }
+    },
+    "required": [
+     "tasks",
+     "drafts",
+     "pairs",
+     "judged",
+     "results",
+     "judges"
+    ],
+    "title": "PilotSummary",
     "type": "object"
    },
    "Problem": {
@@ -984,6 +1188,71 @@
     "title": "TakeOut",
     "type": "object"
    },
+   "Tally": {
+    "description": "How one contrast's pairs were answered, on one question: the first arm won, the second won, tie, neither, and\nthe first arm's win rate over the pairs with a winner (null until one has one) with its 95% interval.",
+    "properties": {
+     "first": {
+      "title": "First",
+      "type": "integer"
+     },
+     "high": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "High"
+     },
+     "low": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Low"
+     },
+     "neither": {
+      "title": "Neither",
+      "type": "integer"
+     },
+     "rate": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Rate"
+     },
+     "second": {
+      "title": "Second",
+      "type": "integer"
+     },
+     "tie": {
+      "title": "Tie",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "first",
+     "second",
+     "tie",
+     "neither",
+     "rate",
+     "low",
+     "high"
+    ],
+    "title": "Tally",
+    "type": "object"
+   },
    "Task": {
     "description": "A job or task row as an API answers it.",
     "properties": {
@@ -1097,6 +1366,25 @@
      "domain"
     ],
     "title": "Task",
+    "type": "object"
+   },
+   "Turn": {
+    "description": "One message of the conversation before a task's reply: `who` is `me` (the person) or `them`.",
+    "properties": {
+     "text": {
+      "title": "Text",
+      "type": "string"
+     },
+     "who": {
+      "title": "Who",
+      "type": "string"
+     }
+    },
+    "required": [
+     "who",
+     "text"
+    ],
+    "title": "Turn",
     "type": "object"
    },
    "UnitOut": {
@@ -2985,6 +3273,154 @@
      }
     },
     "summary": "Get Writing Page"
+   }
+  },
+  "/api/writing/pilot": {
+   "get": {
+    "operationId": "get_writing_pilot_api_writing_pilot_get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/PilotSummary"
+        }
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "summary": "Get Writing Pilot"
+   }
+  },
+  "/api/writing/pilot/pairs": {
+   "get": {
+    "operationId": "get_writing_pilot_pairs_api_writing_pilot_pairs_get",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "limit",
+      "required": false,
+      "schema": {
+       "default": 20,
+       "title": "Limit",
+       "type": "integer"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "items": {
+          "$ref": "#/components/schemas/PairOut"
+         },
+         "title": "Response Get Writing Pilot Pairs Api Writing Pilot Pairs Get",
+         "type": "array"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Get Writing Pilot Pairs"
+   }
+  },
+  "/api/writing/pilot/pairs/{pair_id}": {
+   "delete": {
+    "operationId": "delete_writing_pilot_pair_api_writing_pilot_pairs__pair_id__delete",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "pair_id",
+      "required": true,
+      "schema": {
+       "title": "Pair Id",
+       "type": "integer"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/PairOut"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Delete Writing Pilot Pair"
+   },
+   "post": {
+    "operationId": "post_writing_pilot_pair_api_writing_pilot_pairs__pair_id__post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "pair_id",
+      "required": true,
+      "schema": {
+       "title": "Pair Id",
+       "type": "integer"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/PairIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/PairOut"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Post Writing Pilot Pair"
    }
   },
   "/api/writing/{writing_id}/check": {

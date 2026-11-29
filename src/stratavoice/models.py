@@ -15,7 +15,19 @@ on the shared Postgres; see strata-python's README, "Database"."""
 
 import datetime
 
-from sqlalchemy import BigInteger, Boolean, DateTime, Float, ForeignKey, Integer, MetaData, String, Text, false
+from sqlalchemy import (
+    BigInteger,
+    Boolean,
+    DateTime,
+    Float,
+    ForeignKey,
+    Integer,
+    MetaData,
+    String,
+    Text,
+    UniqueConstraint,
+    false,
+)
 from sqlalchemy.orm import DeclarativeBase, Mapped, MappedAsDataclass, mapped_column
 from strata_python.db import NAMING_CONVENTION
 from strata_python.tasks.queue import jobs_table
@@ -201,6 +213,84 @@ class WritingSplit(Base):
     cutoff: Mapped[datetime.datetime] = mapped_column(DateTime(timezone=True))
     seed: Mapped[str] = mapped_column(String(32))
     holdout: Mapped[str] = mapped_column(Text)
+
+
+class WritingTask(Base):
+    """A reply task of the written voice's pilot (writing/pilot.py, step 2): one of the person's real replies from the
+    dev split, with what they were answering and a brief of its bare facts, which every arm is given. `key` is the
+    reply's `Writing.key` (it survives a rebuild of the corpus); `reply` is its text as drawn, so a rebuild that changes
+    the cleaning does not change the real reply being judged. `context` is the conversation before the reply, JSON
+    `[[who, text], ...]` with `who` "me" or "them", the last of them the message answered (`inbound`'s text)."""
+
+    __tablename__ = "writing_tasks"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, init=False)
+    key: Mapped[str] = mapped_column(String(200), unique=True)
+    medium: Mapped[str] = mapped_column(String(20), index=True)
+    recipient: Mapped[str | None] = mapped_column(String(32))
+    subject: Mapped[str | None] = mapped_column(Text)
+    context: Mapped[str] = mapped_column(Text)
+    reply: Mapped[str] = mapped_column(Text)
+    words: Mapped[int] = mapped_column(Integer)
+    brief: Mapped[str] = mapped_column(Text)
+    brief_model: Mapped[str] = mapped_column(String(100))
+    created: Mapped[datetime.datetime] = mapped_column(DateTime(timezone=True))
+
+
+class WritingDraft(Base):
+    """One arm's reply to a task: `arm` A0 (no examples) to A4 (a long run of them), or R, the real reply. `examples`
+    are the `Writing.key`s the model was shown (space-separated), `model` the one that wrote it, `prompt_hash` a hash
+    of the whole model prompt, so the same prompt is never paid for twice."""
+
+    __tablename__ = "writing_drafts"
+    __table_args__ = (UniqueConstraint("task_id", "arm"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, init=False)
+    task_id: Mapped[int] = mapped_column(ForeignKey("writing_tasks.id"), index=True)
+    arm: Mapped[str] = mapped_column(String(4))
+    text: Mapped[str] = mapped_column(Text)
+    examples: Mapped[str] = mapped_column(Text)
+    model: Mapped[str] = mapped_column(String(100))
+    prompt_hash: Mapped[str] = mapped_column(String(64))
+    created: Mapped[datetime.datetime] = mapped_column(DateTime(timezone=True))
+
+
+class WritingPair(Base):
+    """A blind pair of the pilot: one contrast (`first` against `second`, arm names, e.g. A3 against A1) on one task.
+    `shown_first` is the arm on the left, drawn once, so the person never sees which is which. `send` and `like` are
+    the person's answers ("Which would you rather send?", "Which sounds more like you?"): an arm name, `tie` or
+    `neither`, null until judged."""
+
+    __tablename__ = "writing_pairs"
+    __table_args__ = (UniqueConstraint("task_id", "first", "second"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, init=False)
+    task_id: Mapped[int] = mapped_column(ForeignKey("writing_tasks.id"), index=True)
+    first: Mapped[str] = mapped_column(String(4))
+    second: Mapped[str] = mapped_column(String(4))
+    shown_first: Mapped[str] = mapped_column(String(4))
+    position: Mapped[int] = mapped_column(Integer, index=True)
+    send: Mapped[str | None] = mapped_column(String(10), default=None)
+    like: Mapped[str | None] = mapped_column(String(10), default=None)
+    judged: Mapped[datetime.datetime | None] = mapped_column(DateTime(timezone=True), default=None)
+
+
+class WritingVerdict(Base):
+    """A model judge's answers on a pilot pair, kept beside the person's and never counted as theirs: each pair is
+    judged in both orders (`order` "ab" with `first` shown first, "ba" the other way), the explanation written before
+    the choice. Its agreement with the person decides whether later steps may use a judge between their sessions."""
+
+    __tablename__ = "writing_verdicts"
+    __table_args__ = (UniqueConstraint("pair_id", "judge", "order"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, init=False)
+    pair_id: Mapped[int] = mapped_column(ForeignKey("writing_pairs.id"), index=True)
+    judge: Mapped[str] = mapped_column(String(100))
+    order: Mapped[str] = mapped_column(String(2))
+    send: Mapped[str] = mapped_column(String(10))
+    like: Mapped[str] = mapped_column(String(10))
+    explanation: Mapped[str] = mapped_column(Text)
+    created: Mapped[datetime.datetime] = mapped_column(DateTime(timezone=True))
 
 
 #: strata-python's job queue, which runs each upload's `ingest` job (in the server's worker; `strata-voice ingest` in

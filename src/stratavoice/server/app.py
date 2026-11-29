@@ -30,6 +30,9 @@ From strata-python: GET /api/health, GET and PUT /api/settings (consent is the `
     GET  /api/writing/page?after=&limit=&medium=&year=&trivial=   one page of it, newest first
     GET  /api/writing/check?medium=       the rows of a medium's cleaning sample not checked yet
     POST /api/writing/{id}/check          mark how a row was cleaned ({verdict}); DELETE clears the mark
+    GET  /api/writing/pilot               step 2's pilot: tasks per medium, drafts, pairs judged, results by contrast
+    GET  /api/writing/pilot/pairs?limit=  the next pairs to judge, blind (left and right, never which arm)
+    POST /api/writing/pilot/pairs/{id}    answer a pair ({send, like}: left, right, tie or neither); DELETE clears it
 
 Every other path serves the web app (`server/static/index.html` when built with `cd web && npm run build`, else the
 plain stand-in `landing.html`), so a reload or a shared link to /takes opens that screen.
@@ -54,7 +57,7 @@ from strata_python.tasks.queue import Queue, Worker
 from strata_python.tasks.web import add_jobs
 
 from stratavoice import __version__, coverage, db, ingest, models, settings, studio, system, writer
-from stratavoice.writing import corpus
+from stratavoice.writing import corpus, pilot
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 STATIC = os.path.join(HERE, "static")
@@ -84,6 +87,14 @@ class CheckIn(ApiModel):
     """How a row of the writing was cleaned: one of writing.corpus.VERDICTS."""
 
     verdict: str
+
+
+class PairIn(ApiModel):
+    """The person's answers to a pilot pair: "Which would you rather send?" and "Which sounds more like you?", each
+    `left`, `right`, `tie` or `neither` (writing.pilot.SIDES)."""
+
+    send: str
+    like: str
 
 
 class WriteIn(ApiModel):
@@ -291,6 +302,22 @@ def create_app(worker: bool = True) -> FastAPI:
     @app.delete("/api/writing/{writing_id}/check")
     def delete_writing_check(writing_id: int, s: DbSession) -> corpus.WritingOut:
         return corpus.check(s, writing_id, None)
+
+    @app.get("/api/writing/pilot")
+    def get_writing_pilot(s: DbSession) -> pilot.PilotSummary:
+        return pilot.summary(s)
+
+    @app.get("/api/writing/pilot/pairs")
+    def get_writing_pilot_pairs(s: DbSession, limit: int = 20) -> list[pilot.PairOut]:
+        return pilot.to_judge(s, max(1, min(limit, 100)))
+
+    @app.post("/api/writing/pilot/pairs/{pair_id}")
+    def post_writing_pilot_pair(pair_id: int, body: PairIn, s: DbSession) -> pilot.PairOut:
+        return pilot.answer(s, pair_id, body.send, body.like)
+
+    @app.delete("/api/writing/pilot/pairs/{pair_id}")
+    def delete_writing_pilot_pair(pair_id: int, s: DbSession) -> pilot.PairOut:
+        return pilot.answer(s, pair_id, None, None)
 
     add_jobs(app, queue)
     web.add_web(app, STATIC, LANDING)  # last: its catch-all serves the web app at every other path

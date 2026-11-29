@@ -1,0 +1,456 @@
+"""The written voice's pilot (writing/pilot.py): tasks drawn from the dev split with what they answer, every arm's
+draft, the blind pairs, the person's answers, the results and the model judge. The corpus rows are written straight
+into the migrated test database (a build would decide the split itself); what they answer is in the stand-in for
+strata-takeout's views; strata-models is the plugin's fake over real HTTP, answering each role as the service would."""
+
+import datetime
+import itertools
+import json
+from typing import Any
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+from strata_python.clients import models as sm
+from strata_python.testing import FakeModels
+from writing import Source, at
+
+from stratavoice import cli
+from stratavoice.models import Writing, WritingDraft, WritingPair, WritingTask, WritingVerdict
+from stratavoice.writing import pilot
+
+ids = itertools.count(1)
+
+REPLY = "Thanks for sorting the tickets, I will bring the boiler parts round on Saturday morning before lunch"
+BRIEF = "- tickets were dealt with\n- parts delivered at the weekend, before midday"
+
+
+def row(
+    db: Session,
+    medium: str,
+    split: str,
+    text: str = REPLY,
+    day: float = 0,
+    group: str | None = None,
+    recipient: str | None = "r1",
+    **values: Any,
+) -> Writing:
+    """A corpus row as a build would write it: a mail answering message `m<n>`, or a chat run in conversation `c<n>`."""
+    n = next(ids)
+    mail = medium.startswith("email")
+    w = Writing(
+        key=values.pop("key", f"{'email' if mail else 'whatsapp'}:{n}"),
+        platform="email" if mail else "whatsapp",
+        source="test",
+        kind="email" if mail else "chat",
+        medium=medium,
+        work=medium == "email-work",
+        at=at(0, days=day),
+        ended=at(0, days=day),
+        conversation=values.pop("conversation", None if mail else f"c{n}"),
+        group_key=group or f"g{n}",
+        recipient=recipient,
+        recipients=1,
+        subject=values.pop("subject", "Tickets" if mail else None),
+        text=text,
+        original=None,
+        removed="[]",
+        parts=1,
+        source_ids=values.pop("source_ids", str(n)),
+        words=len(text.split()),
+        trivial=values.pop("trivial", False),
+        flags=values.pop("flags", ""),
+        assisted=False,
+        split=split,
+        content_hash=str(n),
+        in_reply_to=values.pop("in_reply_to", f"m{n}" if mail else None),
+        built=at(0),
+    )
+    db.add(w)
+    db.commit()
+    return w
+
+
+def answered(src: Source, w: Writing, inbound: str = "Did you get the tickets? And the boiler parts?") -> Writing:
+    """Put what `w` answers in the views: the mail it replies to, or the other person's line just before it."""
+    if w.kind == "email":
+        src.mail(w.in_reply_to or "", f"{inbound}\n\n-- \nSent from my phone")
+    else:
+        when = w.at.replace(tzinfo=datetime.UTC)  # SQLite gives it back without its zone
+        src.theirs("them", when - datetime.timedelta(minutes=5), conversation=w.conversation or "", body=inbound)
+        src.theirs("me", when, conversation=w.conversation or "", sid=w.source_ids, body=w.text)
+    return w
+
+
+def vector(text: str) -> list[float]:
+    """A stand-in embedding: how much a text is about boilers, about football, and anything at all."""
+    t = text.lower()
+    return [float(t.count("boiler")), float(t.count("football")), 0.1]
+
+
+@pytest.fixture
+def served(models: FakeModels) -> FakeModels:
+    """strata-models up: `write` answers a brief to a brief's request and a draft naming its arm's example count
+    otherwise, `text-embed` the stand-in vectors, `judge-text` a choice of A."""
+    models.down = False
+
+    def write(params: dict[str, Any]) -> dict[str, Any]:
+        if params["system"] == pilot.BRIEF_SYSTEM:
+            return {"text": BRIEF, "cost_usd": 0.001}
+        shown = params["prompt"].count("<example>")
+        return {"text": f"draft with {shown} examples", "cost_usd": 0.002}
+
+    models.results["write"] = write
+    models.results["text-embed"] = lambda p: {"vectors": [vector(t) for t in p["texts"]], "dim": 3}
+    models.results["judge-text"] = {"json": {"explanation": "A is shorter.", "send": "A", "like": "A"}}
+    return models
+
+
+def tasks_ready(db: Session, src: Source, per_medium: int = 2) -> None:
+    """Dev replies enough for `per_medium` tasks in each medium, each answering something, and a training pool."""
+    for medium in pilot.MEDIUMS:
+        for i in range(per_medium + 1):
+            answered(src, row(db, medium, "dev", day=i))
+        for i in range(3):
+            answered(src, row(db, medium, "train", f"an older reply about the boiler number {i} of mine", day=-10 - i))
+        answered(src, row(db, medium, "train", "a reply about football and nothing else at all", day=-20))
+
+
+def test_a_run_of_words_shared_with_the_reply_is_found() -> None:
+    assert pilot.shares_run("bring the boiler parts round", REPLY)
+    assert not pilot.shares_run("parts delivered at the weekend", REPLY)
+    assert not pilot.shares_run("bring the", REPLY)  # shorter than a run
+
+
+def test_what_a_reply_answers_is_found_for_mail_and_chat(db_session: Session, writing_source: Source) -> None:
+    src = writing_source
+    mail = answered(src, row(db_session, "email-personal", "dev"))
+    chat = answered(src, row(db_session, "chat-direct", "dev"))
+    opener = row(db_session, "chat-direct", "dev")  # starts its conversation: nothing before it
+    src.theirs("me", at(0), conversation=opener.conversation or "", sid=opener.source_ids, body=opener.text)
+    late = row(db_session, "chat-direct", "dev")  # the other person's line was a day before
+    src.theirs("them", at(0, days=-1), conversation=late.conversation or "", body="see you")
+    src.theirs("me", at(0), conversation=late.conversation or "", sid=late.source_ids, body=late.text)
+    unanswered = row(db_session, "email-work", "dev")  # its mail is not in the views
+    lost = row(db_session, "chat-direct", "dev")  # its own line is not in the timeline
+    src.theirs("them", at(0), conversation=lost.conversation or "", body="hello")
+    found = pilot.contexts(src.engine, [mail, chat, opener, late, unanswered, lost])
+    assert set(found) == {mail.key, chat.key}
+    assert found[mail.key] == [pilot.Turn(who="them", text="Did you get the tickets? And the boiler parts?")]
+    assert found[chat.key][-1].who == "them"
+
+
+def test_tasks_are_drawn_from_dev_one_per_thread_with_a_brief_that_keeps_no_wording(
+    db_session: Session, writing_source: Source, served: FakeModels, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(pilot, "PER_MEDIUM", 2)
+    tasks_ready(db_session, writing_source)
+    twin = answered(writing_source, row(db_session, "chat-direct", "dev", group="same"))
+    answered(writing_source, row(db_session, "chat-direct", "dev", group="same", key=f"{twin.key}b"))
+    row(db_session, "chat-direct", "dev", "ok see you", trivial=True)
+    drawn = pilot.draw(db_session, writing_source.engine)
+    assert drawn.tasks == dict.fromkeys(pilot.MEDIUMS, 2)
+    assert drawn.added == dict.fromkeys(pilot.MEDIUMS, 2)
+    tasks = db_session.scalars(select(WritingTask)).all()
+    keys = {t.key for t in tasks}
+    groups = [w.group_key for w in db_session.scalars(select(Writing).where(Writing.key.in_(keys)))]
+    assert len(groups) == len(set(groups))  # one task a thread
+    assert {w.split for w in db_session.scalars(select(Writing).where(Writing.key.in_(keys)))} == {"dev"}
+    assert all(t.brief == BRIEF and t.brief_model == "fake-write" and t.reply == REPLY for t in tasks)
+    real = db_session.scalars(select(WritingDraft).where(WritingDraft.arm == pilot.REAL)).all()
+    assert len(real) == 6
+    assert all(d.text == REPLY for d in real)
+    assert pilot.draw(db_session, writing_source.engine).added == dict.fromkeys(pilot.MEDIUMS, 0)  # nothing missing
+
+
+def test_a_brief_that_copies_the_reply_is_asked_again_then_refused(
+    db_session: Session, writing_source: Source, served: FakeModels, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(pilot, "PER_MEDIUM", 1)
+    monkeypatch.setattr(pilot, "MEDIUMS", ("chat-direct",))
+    answered(writing_source, row(db_session, "chat-direct", "dev", day=0))
+    answered(writing_source, row(db_session, "chat-direct", "dev", day=1))
+    briefs = iter(["- bring the boiler parts round", "- bring the boiler parts round", "- " + REPLY, BRIEF])
+    served.results["write"] = lambda p: {"text": next(briefs)}
+    drawn = pilot.draw(db_session, writing_source.engine)
+    assert drawn.refused_briefs == 1
+    assert drawn.added == {"chat-direct": 1}
+    asks = [j["params"]["prompt"] for j in served.jobs if j["role"] == "write"]
+    assert "copied the message's wording" in asks[1]
+
+
+def test_every_arm_is_drafted_with_its_own_examples_and_the_tasks_are_paired(
+    db_session: Session, writing_source: Source, served: FakeModels, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(pilot, "PER_MEDIUM", 2)
+    monkeypatch.setattr(pilot, "LONG_WORDS", 25)
+    tasks_ready(db_session, writing_source)
+    other = row(db_session, "chat-direct", "train", "a reply to someone else about football and more", recipient="r9")
+    answered(writing_source, other)
+    pilot.draw(db_session, writing_source.engine)
+    done = pilot.draft(db_session, writing_source.engine)
+    assert done.drafts == 6 * len(pilot.ARMS)
+    assert done.cost_usd == pytest.approx(0.06)
+    assert done.pairs == 6 * len(pilot.CONTRASTS)
+    drafts = {(d.task_id, d.arm): d for d in db_session.scalars(select(WritingDraft))}
+    task = db_session.scalars(select(WritingTask).where(WritingTask.medium == "chat-direct")).first()
+    assert task is not None
+    shown = {arm: drafts[(task.id, arm)].examples.split() for arm in pilot.ARMS}
+    assert shown["A0"] == []
+    assert drafts[(task.id, "A0")].text == "draft with 0 examples"
+    assert len(shown["A1"]) == pilot.EXAMPLES
+    texts = {w.key: w for w in db_session.scalars(select(Writing))}
+    assert all(texts[k].split == "train" for arm in ("A1", "A2", "A3", "A4") for k in shown[arm])
+    assert all(texts[k].medium == "chat-direct" for arm in ("A2", "A3", "A4") for k in shown[arm])
+    # topic: the message answered is about the boiler, so the boiler replies come first and football last
+    assert "football" not in " ".join(texts[k].text for k in shown["A2"][:3])
+    # situation: the same recipient's replies first, one more at random
+    assert all(texts[k].recipient == task.recipient for k in shown["A3"][: pilot.EXAMPLES - 1])
+    # long context: the newest of the medium, up to the words allowed
+    assert sum(texts[k].words for k in shown["A4"]) <= 25
+    assert shown["A4"]
+    asked = [j["params"] for j in served.jobs if j["role"] == "write" and j["params"]["system"] == pilot.DRAFT_SYSTEM]
+    assert len(asked) == 6 * len(pilot.ARMS)
+    assert all("about 17 words" in a["prompt"] for a in asked)
+    assert all(len(d.prompt_hash) == 64 for d in drafts.values() if d.arm != pilot.REAL)
+    pairs = db_session.scalars(select(WritingPair)).all()
+    assert sorted(p.position for p in pairs) == list(range(1, len(pairs) + 1))
+    for first, second in pilot.CONTRASTS:
+        sides = [p.shown_first for p in pairs if (p.first, p.second) == (first, second)]
+        assert sorted(sides) == sorted([first, second] * 3)  # balanced
+    again = pilot.draft(db_session, writing_source.engine)
+    assert again.drafts == 0
+    assert again.pairs == 0  # nothing paid for twice
+
+
+def test_drafting_needs_tasks_and_strata_models(
+    db_session: Session, writing_source: Source, models: FakeModels
+) -> None:
+    with pytest.raises(pilot.PilotFailed, match="draw them first"):
+        pilot.draft(db_session, writing_source.engine)
+    answered(writing_source, row(db_session, "chat-direct", "dev"))
+    with pytest.raises(sm.Unavailable, match="no brief was written"):
+        pilot.draw(db_session, writing_source.engine)
+
+
+def test_a_failed_or_empty_answer_names_the_step(
+    db_session: Session, writing_source: Source, served: FakeModels, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(pilot, "PER_MEDIUM", 1)
+    monkeypatch.setattr(pilot, "MEDIUMS", ("chat-direct",))
+    tasks_ready(db_session, writing_source, per_medium=1)
+    pilot.draw(db_session, writing_source.engine)
+    served.fail("CUDA out of memory", role="text-embed")
+    with pytest.raises(pilot.PilotFailed, match=r"examples could not be chosen: .*CUDA out of memory"):
+        pilot.draft(db_session, writing_source.engine)
+    served.results["text-embed"] = {"vectors": []}
+    with pytest.raises(pilot.PilotFailed, match="one vector per text"):
+        pilot.draft(db_session, writing_source.engine)
+    served.results["text-embed"] = lambda p: {"vectors": [vector(t) for t in p["texts"]]}
+    served.results["write"] = {"text": "  "}
+    with pytest.raises(pilot.PilotFailed, match="with nothing"):
+        pilot.draft(db_session, writing_source.engine)
+
+
+def judged_pilot(db: Session, src: Source, monkeypatch: pytest.MonkeyPatch) -> list[WritingPair]:
+    monkeypatch.setattr(pilot, "PER_MEDIUM", 2)
+    tasks_ready(db, src)
+    pilot.draw(db, src.engine)
+    pilot.draft(db, src.engine)
+    return list(db.scalars(select(WritingPair).order_by(WritingPair.position)))
+
+
+def test_pairs_are_shown_blind_and_answered_by_side(
+    db_session: Session, writing_source: Source, served: FakeModels, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pairs = judged_pilot(db_session, writing_source, monkeypatch)
+    shown = pilot.to_judge(db_session, limit=5)
+    assert [p.position for p in shown] == [1, 2, 3, 4, 5]
+    first = pairs[0]
+    out = shown[0]
+    assert "A0" not in out.model_dump_json()
+    assert "A3" not in out.model_dump_json()  # never which arm
+    assert out.context[-1].who == "them"
+    pilot.answer(db_session, first.id, "left", "right")
+    db_session.refresh(first)
+    other = first.second if first.shown_first == first.first else first.first
+    assert (first.send, first.like) == (first.shown_first, other)
+    assert first.judged is not None
+    assert pilot.to_judge(db_session, limit=1)[0].id == pairs[1].id
+    pilot.answer(db_session, first.id, None, None)
+    db_session.refresh(first)
+    assert first.send is None
+    assert first.judged is None
+    with pytest.raises(KeyError, match="no pilot pair 9999"):
+        pilot.answer(db_session, 9999, "left", "left")
+    with pytest.raises(ValueError, match="one of left, right, tie, neither"):
+        pilot.answer(db_session, first.id, "A", "left")
+    with pytest.raises(ValueError, match="Answer both questions"):
+        pilot.answer(db_session, first.id, "left", None)
+
+
+def test_results_count_each_contrast_with_an_interval_and_by_medium(
+    db_session: Session, writing_source: Source, served: FakeModels, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pairs = judged_pilot(db_session, writing_source, monkeypatch)
+    main = [p for p in pairs if (p.first, p.second) == ("A3", "A1")]
+    for i, p in enumerate(main):  # A3 wins four, loses one, one tie
+        side = "left" if p.shown_first == "A3" else "right"
+        lose = "right" if side == "left" else "left"
+        pilot.answer(db_session, p.id, side if i < 4 else (lose if i == 4 else "tie"), "neither")
+    got = {(r.first, r.second, r.medium): r for r in pilot.results(db_session)}
+    r = got[("A3", "A1", None)]
+    assert (r.pairs, r.judged) == (6, 6)
+    assert (r.send.first, r.send.second, r.send.tie, r.send.neither) == (4, 1, 1, 0)
+    assert r.send.rate == 0.8
+    assert r.send.low is not None
+    assert r.send.high is not None
+    assert r.send.low <= 0.8 <= r.send.high
+    assert r.like.neither == 6
+    assert r.like.rate is None
+    assert got[("A3", "A1", "chat-direct")].pairs == 2
+    assert got[("A3", "A2", None)].judged == 0
+
+
+def test_the_model_judge_answers_both_orders_and_its_agreement_is_counted(
+    db_session: Session, writing_source: Source, served: FakeModels, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pairs = judged_pilot(db_session, writing_source, monkeypatch)
+    done = pilot.judge(db_session)
+    assert done.verdicts == 2 * len(pairs)
+    jobs = [j for j in served.jobs if j["role"] == "judge-text"]
+    assert jobs[0]["model"] == pilot.JUDGE_MODEL
+    assert "<reference>" in jobs[0]["params"]["prompt"]
+    verdicts = db_session.scalars(select(WritingVerdict).where(WritingVerdict.pair_id == pairs[0].id)).all()
+    # "A" both times: the first arm when it was shown first, the second when the order was turned round
+    assert {(v.order, v.send) for v in verdicts} == {("ab", pairs[0].first), ("ba", pairs[0].second)}
+    p = pairs[0]
+    pilot.answer(db_session, p.id, "left", "left")
+    agree = pilot.agreement(db_session)
+    assert [(a.pairs, a.consistent) for a in agree] == [(1, 0)]  # always "A" is never consistent across orders
+    assert pilot.judge(db_session).verdicts == 0
+    served.results["judge-text"] = {"text": "A"}
+    db_session.execute(WritingVerdict.__table__.delete())
+    db_session.commit()
+    with pytest.raises(pilot.PilotFailed, match="not the JSON asked for"):
+        pilot.judge(db_session)
+    served.results["judge-text"] = {"json": {"explanation": "", "send": "C", "like": "A"}}
+    with pytest.raises(pilot.PilotFailed, match="chose none of"):
+        pilot.judge(db_session)
+
+
+def test_a_consistent_judge_is_compared_with_the_person(
+    db_session: Session, writing_source: Source, served: FakeModels, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pairs = judged_pilot(db_session, writing_source, monkeypatch)
+    served.results["judge-text"] = {"json": {"explanation": "Both fine.", "send": "tie", "like": "neither"}}
+    pilot.judge(db_session)
+    pilot.answer(db_session, pairs[0].id, "tie", "left")
+    (a,) = pilot.agreement(db_session)
+    assert (a.judge, a.pairs, a.consistent, a.send_agree, a.like_agree) == (pilot.JUDGE_MODEL, 1, 1, 1, 0)
+    s = pilot.summary(db_session)
+    assert s.tasks == dict.fromkeys(pilot.MEDIUMS, 2)
+    assert s.judged == 1
+    assert s.judges == [a]
+    assert s.drafts == 6 * len(pilot.ARMS)
+    assert s.pairs == len(pairs)
+
+
+def test_the_pilot_over_http(
+    client: TestClient, writing_source: Source, served: FakeModels, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from stratavoice import db
+
+    with db.session() as s:
+        pairs = judged_pilot(s, writing_source, monkeypatch)
+    got = client.get("/api/writing/pilot").json()
+    assert got["pairs"] == len(pairs)
+    assert got["judged"] == 0
+    shown = client.get("/api/writing/pilot/pairs", params={"limit": 2}).json()
+    assert [p["position"] for p in shown] == [1, 2]
+    assert set(shown[0]) >= {"left", "right", "context", "medium"}
+    r = client.post(f"/api/writing/pilot/pairs/{shown[0]['id']}", json={"send": "tie", "like": "left"})
+    assert r.status_code == 200
+    assert client.get("/api/writing/pilot").json()["judged"] == 1
+    bad = client.post(f"/api/writing/pilot/pairs/{shown[0]['id']}", json={"send": "up", "like": "left"})
+    assert bad.status_code == 400
+    assert "one of left" in bad.json()["detail"]
+    assert client.delete(f"/api/writing/pilot/pairs/{shown[0]['id']}").status_code == 200
+    assert client.get("/api/writing/pilot").json()["judged"] == 0
+    assert client.post("/api/writing/pilot/pairs/9999", json={"send": "tie", "like": "tie"}).status_code == 404
+
+
+def test_the_pilot_commands(
+    capsys: pytest.CaptureFixture[str],
+    db_env: str,
+    writing_source: Source,
+    served: FakeModels,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from stratavoice import db
+
+    monkeypatch.setattr(pilot, "PER_MEDIUM", 1)
+    with db.session() as s:
+        tasks_ready(s, writing_source, per_medium=1)
+    assert cli.main(["writing", "pilot", "results"]) == 0
+    assert "chat-direct 0" in capsys.readouterr().out
+    assert cli.main(["writing", "pilot", "draw"]) == 0
+    assert "chat-direct 1 (+1)" in capsys.readouterr().out
+    assert cli.main(["writing", "pilot", "draft"]) == 0
+    assert (
+        f"{3 * len(pilot.ARMS)} draft(s) written, {3 * len(pilot.CONTRASTS)} pair(s) made, $0.03"
+        in capsys.readouterr().out
+    )
+    assert cli.main(["writing", "pilot", "judge"]) == 0
+    assert f"{2 * 3 * len(pilot.CONTRASTS)} verdict(s) by {pilot.JUDGE_MODEL}" in capsys.readouterr().out
+    with db.session() as s:
+        first = pilot.to_judge(s, 1)[0]
+        pilot.answer(s, first.id, "left", "left")
+    assert cli.main(["writing", "pilot", "results"]) == 0
+    out = capsys.readouterr().out
+    assert "A3 vs A1" in out
+    assert "judge " + pilot.JUDGE_MODEL in out
+    assert cli.main(["writing", "pilot", "results", "--json"]) == 0
+    assert json.loads(capsys.readouterr().out)["judged"] == 1
+
+
+def test_a_draw_stops_once_it_has_enough(
+    db_session: Session, writing_source: Source, served: FakeModels, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(pilot, "PER_MEDIUM", 1)
+    monkeypatch.setattr(pilot, "MEDIUMS", ("chat-direct",))
+    for i in range(9):  # more than one batch of candidates, some answering nothing found
+        w = row(db_session, "chat-direct", "dev", day=i)
+        if i % 4 == 3:
+            answered(writing_source, w)
+    assert pilot.draw(db_session, writing_source.engine).added == {"chat-direct": 1}
+    assert len([j for j in served.jobs if j["role"] == "write"]) == 1
+
+
+def test_a_draft_left_half_done_is_finished_and_an_unpriced_answer_costs_nothing_known(
+    db_session: Session, writing_source: Source, served: FakeModels, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(pilot, "PER_MEDIUM", 1)
+    monkeypatch.setattr(pilot, "MEDIUMS", ("chat-direct",))
+    tasks_ready(db_session, writing_source, per_medium=1)
+    pilot.draw(db_session, writing_source.engine)
+    pilot.draft(db_session, writing_source.engine)
+    db_session.execute(WritingPair.__table__.delete())
+    db_session.execute(WritingDraft.__table__.delete().where(WritingDraft.arm == "A2"))
+    db_session.commit()
+    served.results["write"] = {"text": "a draft again"}
+    again = pilot.draft(db_session, writing_source.engine)
+    assert (again.drafts, again.pairs, again.cost_usd) == (1, len(pilot.CONTRASTS), None)
+
+
+def test_a_model_that_takes_too_long_names_the_step(
+    db_session: Session, writing_source: Source, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def slow(*args: object, **kwargs: object) -> object:
+        raise TimeoutError
+
+    monkeypatch.setattr(sm, "run_with_provenance", slow)  # the clock is the true external here
+    answered(writing_source, row(db_session, "chat-direct", "dev"))
+    with pytest.raises(pilot.PilotFailed, match="took too long, so no brief was written"):
+        pilot.draw(db_session, writing_source.engine)

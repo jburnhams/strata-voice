@@ -4,6 +4,16 @@ Newest first, grouped by day. One entry per change, in the same commit or PR as 
 
 ## 2026-11-29
 
+**strata-voice: the written voice's pilot, step 2's backend (branch `claude/project-thread-l0qkez`)**
+Jonathan finished checking the cleaning sample and asked for the next step. This is the preregistered pilot agreed on 2026-11-28 (the plan in voice-research `voice-design/written.md`): 30 reply tasks from dev, five arms that differ only in the examples of his writing the model is shown, five fixed contrasts, blind pairs, and a model judge of another family beside his answers. The plan's text-embedding role already existed in strata-models (`text-embed`, bge-m3, chosen by its mail-retrieval eval on 2026-11-27), so nothing was needed there. One change from the plan: A3 ranks by the same recipient first, as no relationship classes are set yet.
+- `src/stratavoice/writing/pilot.py` (**new**): `draw` (tasks, briefs that may not share four words in a row with the reply, asked again once), `contexts` (what each reply answered: the mail it replies to, or the other person's lines before it), `draft` (arms A0 to A4 through `write`, A2 and A3 choosing with `text-embed` among the medium's newest 1,500 training replies, then the pairs, sides balanced, order fixed by hash), `to_judge` and `answer` (blind: left and right only), `results` (win rate per contrast with a 95% bootstrap interval over tasks, by medium), `judge` and `agreement` (the model judge in both orders).
+- `src/stratavoice/models.py`, `src/stratavoice/migrations/20261129_199af22123c3_writing_pilot.py` (**new**): tables `writing_tasks`, `writing_drafts`, `writing_pairs`, `writing_verdicts`.
+- `src/stratavoice/writing/source.py`: `exchanges`, a conversation's lines with their text.
+- `src/stratavoice/server/app.py`: `GET /api/writing/pilot`, `GET /api/writing/pilot/pairs`, `POST` and `DELETE /api/writing/pilot/pairs/{id}`; `web/openapi.json`, `web/src/api.generated.ts` regenerated.
+- `src/stratavoice/cli.py`: `writing pilot draw|draft|judge|results`.
+- `tests/unit/test_writing_pilot.py` (**new**); `tests/utils/writing.py`: a chat line's text.
+- `docs/written-voice.md`, `docs/implementation-plan.md`, `README.md`, `AGENTS.md`: step 2.
+
 **strata-voice: a mail of only pasted pictures is wordless (branch `claude/project-thread-l0qkez`)**
 Jonathan marked a personal mail "not mine" in the cleaning sample whose whole text was `[image: image.png][image: image.png]`, Gmail's stand-in for two pasted pictures: counted as six words, it passed as writing. On the live corpus that shape is 1,268 personal and 767 work mails, all but this one already trivial. His other two "not mine" personal mails (an announcement and a web page, pasted without a quote header) are one-offs his marks already keep out.
 - `src/stratavoice/writing/clean.py`: new `IMAGE_PLACEHOLDER`; `words` leaves the placeholders out, so word counts, the trivial rule, copies and the leak check see only what the person wrote.

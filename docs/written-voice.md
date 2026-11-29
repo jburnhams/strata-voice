@@ -37,6 +37,12 @@ The My writing screen (`web/src/screens/WritingScreen.tsx`) has three tabs: coun
 
 `strata-voice writing corpus [--json]` prints the same counts; `strata-voice writing export [-o PATH] [--trivial]` writes the pieces as JSON lines, copies left out.
 
-## Next
+## Step 2: the pilot
 
-Step 2 is the preregistered pilot in the plan: reply tasks drawn from dev, generated replies from several ways of showing the model the person's writing, judged blind against the real reply.
+`writing/pilot.py` runs the preregistered pilot: which examples, shown to one fixed model, make a reply that sounds most like the person. Its module docstring is the protocol; in short:
+
+- `strata-voice writing pilot draw`: 10 real replies from the dev split for each of work mail, personal mail and chats with one person (one per thread; not trivial, not flagged, 10 to 250 words), each with what it answered (the mail it replies to, cleaned; or up to 8 lines from the 12 hours before it, ending on the other person's) and a brief of its facts from the `write` role, asked again once and then refused if it keeps any four words in a row of the reply. Tasks keep the reply's key and text, so a rebuild of the corpus does not move them.
+- `strata-voice writing pilot draft`: arms A0 (no examples), A1 (5 at random from train), A2 (5 nearest the message answered by topic), A3 (the same recipient's replies first, then replies to messages most like this one, plus one at random), A4 (the medium's newest training writing up to about 50k tokens), all by the `write` role with the same conversation, brief and length; A2 and A3 choose among the medium's newest 1,500 training replies with strata-models' `text-embed` role. The plan's A3 ranks by the recipient's relationship class first; none are set yet, so the recipient stands in. Then the pairs: A3 v A1, A3 v A2, A4 v A3, A1 v A0 and A3 v the real reply on every task, the sides balanced and the order shuffled once.
+- The Compare tab (to come) asks both questions of each pair blind; `GET /api/writing/pilot/pairs` and `POST /api/writing/pilot/pairs/{id}` (`left`, `right`, `tie`, `neither`) are its API.
+- `strata-voice writing pilot judge [--model M]`: a model judge of another family (`judge-text` role, Gemini by default) answers every pair in both orders, explanation first, shown ten of the person's own messages as references; never counted as the person's.
+- `strata-voice writing pilot results [--json]`: per contrast the first arm's win rate over the pairs with a winner, a 95% bootstrap interval over tasks, ties and neither apart, by medium too, and how often the judge agreed with itself across orders and with the person.
