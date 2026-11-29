@@ -1,6 +1,6 @@
 import pytest
 
-from stratavoice.writing import clean
+from stratavoice.writing import clean, corpus
 
 
 def cut(text: str, kept: str, *kinds: str, signatures: frozenset[tuple[str, ...]] = frozenset()) -> None:
@@ -138,6 +138,19 @@ def test_a_reply_that_still_holds_the_mail_it_answers(text: str, replied: str, l
 
 def test_words_are_lower_cased() -> None:
     assert clean.words("Hello, World! it's") == ["hello", "world", "it", "s"]
+
+
+def test_pasted_picture_placeholders_are_not_words() -> None:
+    assert clean.words("[image: image.png][image: image.png]") == []
+    assert clean.words("Look at this [image: IMG_0042.jpg] from the top") == [
+        "look",
+        "at",
+        "this",
+        "from",
+        "the",
+        "top",
+    ]
+    assert corpus.trivial("[image: image.png][image: image.png]")  # a mail of only pictures is wordless
 
 
 def test_spans_that_touch_or_are_empty_are_merged_or_dropped() -> None:
