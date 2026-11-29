@@ -63,6 +63,35 @@ def test_consecutive_chat_lines_are_joined_until_someone_else_writes_or_time_pas
     assert len({w.group_key for w in got}) == 1
 
 
+def test_the_persons_own_lines_with_no_words_are_not_another_person(
+    db_session: Session, writing_source: Source
+) -> None:
+    # A photo the person sent is in the timeline as theirs ("me") but not in what they wrote: it neither makes the
+    # chat a group nor breaks a run of their lines.
+    s = writing_source
+    s.theirs("sam", at(0), conversation="d")
+    s.mine("look at this one from the top of the hill", at(1), conversation="d")
+    s.theirs("me", at(2), conversation="d")
+    s.mine("and the view the other way, all the way to the sea", at(3), conversation="d")
+    build(db_session, s)
+    (w,) = rows(db_session)
+    assert w.medium == "chat-direct"
+    assert w.recipients == 1
+    assert w.parts == 2
+
+
+def test_who_the_person_is_is_learnt_per_platform(db_session: Session, writing_source: Source) -> None:
+    # A line of someone else's on one platform can share its id with one of the person's on another.
+    s = writing_source
+    sid = s.mine("a line of mine on the other app, long enough", at(0), platform="telegram", conversation="t")
+    s.theirs("sam", at(1), conversation="g", sid=sid)
+    s.theirs("alex", at(2), conversation="g")
+    s.mine("hello all of you, what time are we meeting?", at(3), conversation="g")
+    build(db_session, s)
+    w = next(w for w in rows(db_session) if w.platform == "whatsapp")
+    assert w.medium == "chat-group"
+
+
 def test_a_chat_with_more_than_one_other_person_is_a_group(db_session: Session, writing_source: Source) -> None:
     s = writing_source
     s.theirs("sam", at(0), conversation="g")
