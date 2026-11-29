@@ -45,6 +45,7 @@ LEAD_IN = re.compile(r"\s*\S.{0,250}:\s*", re.S)
 LEAD_IN_SENDER = re.compile(
     r"\d{1,4}[/.\-]\d{1,2}[/.\-]\d{1,4}|<[^<>\s]*@|\S@\S|\b(wrote|writes|schrieb|écrit|escribió|scrisse)\b", re.I
 )
+LEAD_IN_START = re.compile(r"\s*(\d{1,4}[/.\-]\d|(On|Am|Le|El|Il)\b)")
 ORIGINAL = re.compile(r"\s*-{2,}\s*Original Message\s*-{2,}\s*", re.I)
 FORWARDED = re.compile(r"\s*(-{3,}\s*Forwarded message\s*-{3,}|Begin forwarded message:)\s*", re.I)
 HEADER_FROM = re.compile(r"\s*\*?From:\*?\s", re.I)
@@ -108,8 +109,10 @@ def _lead_in(ls: list[tuple[int, str]], i: int) -> int:
         if i + n > len(ls):
             break
         line = " ".join(ls[k][1].strip() for k in range(i, i + n))
-        if n == 2 and not (ls[i + 1][1].strip() and LEAD_IN_SENDER.search(ls[i][1])):
-            break  # a wrapped lead-in names its sender on its first line, so "ok" + "Sam wrote:" is not one
+        if n == 2 and not (ls[i + 1][1].strip() and LEAD_IN_START.match(ls[i][1])):
+            # A wrapped lead-in starts like one (a date, "On", "Am"), so the person's line above "Sam wrote:" is not
+            # taken with it, even when it holds an address ("send it to me@x").
+            break
         if LEAD_IN.fullmatch(line) and LEAD_IN_SENDER.search(line) and not QUOTED.match(ls[i][1]):
             return n
     return 0

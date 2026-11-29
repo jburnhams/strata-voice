@@ -38,6 +38,8 @@ def test_other_clients_lead_ins_go_with_their_quote() -> None:
     cut("ja\nAm 3. März 2020 um 10:00 schrieb Sam:\n\n> Freitag?", "ja", "quote")
     # Wrapped onto two lines by a long address.
     cut("fine\n2009/1/27 Sam Smith\n<sam@example>:\n> new password", "fine", "quote")
+    # A line of the person's with an address in it stays above a lead-in that stands on its own.
+    cut("send it to me@example\nSam wrote:\n> which address?\nThanks.", "send it to me@example\nThanks.", "quote")
 
 
 def test_a_line_ending_in_a_colon_stays_without_a_sender_or_a_quote() -> None:
