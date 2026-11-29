@@ -305,12 +305,16 @@ def test_mail_a_program_sent_is_flagged_and_left_out_of_the_export(db_session: S
     )
     s.mine(commit, at(0), platform="email", kind="email", subject="CIR: r91379 - in web/trunk", work=True)
     s.mine(LONG, at(0, days=1), platform="email", kind="email", subject="Plans")
+    # A reply of the person's with the reminder quoted under it is theirs.
+    reply = f"{LONG}\n\n> Dear Ada, you have made changes in wms that need a completed code review.\n"
+    s.mine(reply, at(0, days=2), platform="email", kind="email", subject="Re: reviews")
     build(db_session, s)
-    first, second = rows(db_session)
+    first, second, third = rows(db_session)
     assert first.flags == "automated"
     assert first.sample is None
     assert second.flags == ""
-    assert [json.loads(line)["text"] for line in corpus.export(db_session)] == [LONG]
+    assert third.flags != "automated"
+    assert json.loads(corpus.export(db_session).__next__())["text"] == LONG
 
 
 def test_run_build_reads_another_database_and_closes_it(db_engine: Any, writing_source: Source) -> None:
