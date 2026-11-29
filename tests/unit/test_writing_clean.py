@@ -209,3 +209,37 @@ def test_rejoin_off_keeps_every_break() -> None:
     got, spans = clean.clean_email(WRAPPED, rejoin=False)
     assert got == WRAPPED
     assert spans == []
+
+
+@pytest.mark.parametrize(
+    ("subject", "text"),
+    [
+        ("CIR: r91379 - in web/trunk", "anything"),
+        (None, "Author: ada\nDate: 2011\nNew Revision: 91379\n\nModified:\n a.xml\nLog:\nfix the checks"),
+        (None, "Dear Sam, you have made changes in wms that need a completed code review. See here."),
+        ("Synchronization Log:", "16:45:39 Microsoft Office Outlook 11.0\n16:45:39 Synchronizing Mailbox"),
+        (None, "Please complete code reviews for the following commits: r1, r2"),
+        ("Plan", "I've shared a document with you: Plan\nOpen in Docs"),
+        ("Photos", "You are invited to view my album. Here is your invitation to view the Bonfire album."),
+        ("Out of Office AutoReply: plans", "I am away until Monday."),
+        ("Automatic reply: plans", "Away."),
+        ("Accepted: Team lunch", ""),
+        ("Declined: Team lunch", "Sorry, I'm off that day."),
+    ],
+)
+def test_mail_a_program_sent(subject: str | None, text: str) -> None:
+    assert clean.automated(subject, text)
+
+
+@pytest.mark.parametrize(
+    ("subject", "text"),
+    [
+        ("Re: Accepted offer", "Great news."),
+        ("CIR question", "What is the new revision number? Log: see below"),
+        (None, "My out of office was wrong, sorry."),
+        ("Invitation: Walk @ Sat", "You have been invited to the following event. Bring boots, it gets muddy."),
+        ("tentative enquiry", "Is the room free on the 3rd?"),
+    ],
+)
+def test_mail_the_person_wrote(subject: str | None, text: str) -> None:
+    assert not clean.automated(subject, text)

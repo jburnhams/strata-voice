@@ -190,6 +190,7 @@ const flagNames: Record<string, string> = {
   duplicate: 'Sent more than once',
   'near-duplicate': 'Nearly the same as another',
   leak: 'Still holds the mail it answers',
+  automated: 'Sent by a program',
 }
 
 /** A flag in words. */

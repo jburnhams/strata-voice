@@ -4,6 +4,14 @@ Newest first, grouped by day. One entry per change, in the same commit or PR as 
 
 ## 2026-11-29
 
+**strata-voice: flag mail a program sent from the person's address (branch `claude/project-thread-l0qkez`)**
+Jonathan, checking work mail: version-control commit mails ("CIR: r91379 - in ...") were in as his writing. All of them are from his own address, so the sender cannot tell them apart; their subject and body template can. About 780 pieces, nearly all work mail.
+- `src/stratavoice/writing/clean.py`: `automated(subject, text)`: a commit mail (subject "CIR: r<n> - ", or a body with "New Revision: <n>" then "Log:"), a code-review reminder (either template), an Outlook sync log (subject "Synchronization Log:"), a Drive or Picasa share notice, an out-of-office or automatic reply, a calendar reply ("Accepted:", "Declined:"...). An invitation the person sent stays, as its description is theirs. Measured on the live corpus: 286 commit mails and 319 reminders flagged, every sync log; the commit mails it misses are empty auto-replies, already trivial.
+- `src/stratavoice/writing/corpus.py`: such a mail is flagged `automated`: kept for counts, left out of the cleaning sample (as every flagged row is) and of the export.
+- `web/src/api.ts`: the flag's name, "Sent by a program".
+- `tests/unit/test_writing_clean.py`, `tests/unit/test_writing_corpus.py`: each shape, mail of the person's that only looks like one, the flag and the export.
+- `docs/written-voice.md`: the rule.
+
 **strata-voice: the rule drawn above a quoted header goes with it (branch `claude/project-thread-l0qkez`)**
 Jonathan, checking work mail: Outlook's "_____" line above "From: / Sent:" was left at the end of the reply.
 - `src/stratavoice/writing/clean.py`: `RULE` and `_rule_above`: a line of four or more `_`, `-`, `=`, `*` or `~` just above a quote or a forward (blank lines between) is taken out with it: on the real mail 1,790 cleaned emails (1,770 of them work mail) ended with one. A rule with nothing quoted under it stays.
