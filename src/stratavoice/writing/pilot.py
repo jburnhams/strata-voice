@@ -38,7 +38,7 @@ import logging
 import math
 import random
 from collections import defaultdict
-from collections.abc import Callable, Generator, Iterable, Sequence
+from collections.abc import Callable, Generator, Iterable, Iterator, Sequence
 from typing import Any
 
 from sqlalchemy import Engine, func, or_, select
@@ -77,6 +77,9 @@ CONTEXT_LINES = 8
 CONTEXT_HOURS = 12
 EMBED_BATCH = 64
 WAIT_SECONDS = 600
+# Drafts and verdicts go to strata-models in one call each, so a Claude model answers them through its batch API all
+# at once (at 2 minutes a call one by one, 150 drafts took 5 hours); a batch is answered within 24 hours.
+BATCH_WAIT = 24 * 3600
 # Output budgets are generous because the cloud models think before they answer and the thinking counts against
 # max_tokens: at 400 a brief ran out before any text 2 times in 10 on the first real draw (finish max_tokens).
 MAX_TOKENS = 8000
@@ -277,6 +280,36 @@ def _call(role: str, params: dict[str, Any], what: str, model: str | None = None
             raise Truncated(f"strata-models ran out of output before answering, so {what}: {e}") from None
         raise PilotFailed(f"strata-models failed, so {what}: {e}") from None
     return result, made.model or (model or role)
+
+
+def _each(
+    role: str, items: Sequence[dict[str, Any]], what: str, model: str | None = None
+) -> Iterator[tuple[sm.Json, str] | str]:
+    """Queue every item in one call, then yield each one's (result, model) in order as it finishes, or the sentence
+    saying why it did not. The caller commits between items: nothing is open while the next one is waited on."""
+    try:
+        ids = sm.submit_many(role, items, APP, model=model)
+    except sm.Unavailable as e:
+        raise sm.Unavailable(f"strata-models is not running, so {what}: start it and try again. ({e})") from None
+    except sm.JobFailed as e:
+        raise PilotFailed(f"strata-models refused the work, so {what}: {e}") from None
+    for job_id in ids:
+        try:
+            result = sm.wait(job_id, BATCH_WAIT)
+        except TimeoutError:
+            yield "strata-models took too long"
+            continue
+        except sm.JobFailed as e:
+            yield str(e)
+            continue
+        job = sm.request("GET", f"/api/jobs/{job_id}")
+        yield result, str(job.get("model") or model or role)
+
+
+def _failed(what: str, failures: list[str], of: int) -> PilotFailed:
+    return PilotFailed(
+        f"{len(failures)} of {of} {what}: {failures[0]}. The rest are kept, so running it again does only those."
+    )
 
 
 def _text(result: sm.Json) -> str:
@@ -561,13 +594,14 @@ def _draft(db: Session, src: Engine, progress: Callable[..., None]) -> Drafted:
     cost = 0.0
     priced = False
     pools: dict[str, _Pool] = {}
-    for n, task in enumerate(todo):
-        progress(n, len(todo), f"Writing the drafts of task {n + 1} of {len(todo)}", "draft")
+    progress(0, len(todo), f"Choosing the examples for {len(todo)} tasks", "draft")
+    db.commit()
+    queries = _embed([json.loads(t.context)[-1][1] for t in todo]) if todo else []
+    wanted: list[tuple[WritingTask, str, list[Writing] | None, str]] = []
+    for task, query in zip(todo, queries, strict=True):
         if task.medium not in pools:
             pools[task.medium] = _Pool(db, src, task.medium)
         pool = pools[task.medium]
-        db.commit()
-        (query,) = _embed([json.loads(task.context)[-1][1]])
         shown: dict[str, list[Writing] | None] = {
             "A0": None,
             "A1": _random(db, task),
@@ -575,35 +609,42 @@ def _draft(db: Session, src: Engine, progress: Callable[..., None]) -> Drafted:
             "A3": pool.situation(task, query),
             "A4": _long(db, task.medium),
         }
-        for arm in ARMS:
-            if (task.id, arm) in have:
-                continue
-            examples = shown[arm]
-            ask = model_prompt(task, examples)
-            db.commit()
-            result, model = _call(
-                WRITE, {"prompt": ask, "system": DRAFT_SYSTEM, "max_tokens": MAX_TOKENS}, "no draft was written"
+        wanted += [(task, a, shown[a], model_prompt(task, shown[a])) for a in ARMS if (task.id, a) not in have]
+    progress(0, len(wanted), f"Writing {len(wanted)} drafts", "draft")
+    db.commit()
+    items = [{"prompt": ask, "system": DRAFT_SYSTEM, "max_tokens": MAX_TOKENS} for *_, ask in wanted]
+    failures: list[str] = []
+    made = _each(WRITE, items, "no draft was written")
+    for n, ((task, arm, examples, ask), got) in enumerate(zip(wanted, made, strict=True)):
+        progress(n, len(wanted), f"Writing {len(wanted)} drafts", "draft")
+        if isinstance(got, str):
+            failures.append(f"task {task.id}'s arm {arm}: {got}")
+            continue
+        result, model = got
+        text = _text(result)
+        if not text:
+            failures.append(f"the writer answered task {task.id}'s arm {arm} with nothing")
+            continue
+        price = result.get("cost_usd")
+        if isinstance(price, (int, float)):
+            cost += float(price)
+            priced = True
+        db.add(
+            WritingDraft(
+                task_id=task.id,
+                arm=arm,
+                text=text,
+                examples=" ".join(w.key for w in examples or []),
+                model=model,
+                prompt_hash=hashlib.sha256((DRAFT_SYSTEM + ask).encode()).hexdigest(),
+                created=_now(),
             )
-            text = _text(result)
-            if not text:
-                raise PilotFailed(f"The writer answered task {task.id}'s arm {arm} with nothing. Try again.")
-            price = result.get("cost_usd")
-            if isinstance(price, (int, float)):
-                cost += float(price)
-                priced = True
-            db.add(
-                WritingDraft(
-                    task_id=task.id,
-                    arm=arm,
-                    text=text,
-                    examples=" ".join(w.key for w in examples or []),
-                    model=model,
-                    prompt_hash=hashlib.sha256((DRAFT_SYSTEM + ask).encode()).hexdigest(),
-                    created=_now(),
-                )
-            )
-            db.commit()
-            written += 1
+        )
+        db.commit()
+        written += 1
+    if failures:
+        _pairs(db)  # the tasks that are complete are paired all the same
+        raise _failed("drafts were not written", failures, len(wanted))
     return Drafted(drafts=written, pairs=_pairs(db), cost_usd=round(cost, 4) if priced else None)
 
 
@@ -772,9 +813,9 @@ def _judge(db: Session, model: str, progress: Callable[..., None]) -> Judged:
     ).all()
     drafts = _drafts(db, (t.id for _, t in rows))
     refs: dict[str, list[str]] = {}
-    written = 0
-    for n, (pair, task) in enumerate(rows):
-        progress(n, len(rows), f"Judging pair {n + 1} of {len(rows)}", "judge")
+    wanted: list[tuple[WritingPair, str, str, str]] = []
+    asks: list[dict[str, Any]] = []
+    for pair, task in rows:
         if task.medium not in refs:
             refs[task.medium] = _references(db, task.medium)
         shown = "\n\n".join(f"<reference>\n{t}\n</reference>" for t in refs[task.medium])
@@ -785,33 +826,42 @@ def _judge(db: Session, model: str, progress: Callable[..., None]) -> Judged:
                 f"The person's own messages:\n\n{shown}\n\n---\n\nThe conversation so far:\n\n{_conversation(task)}"
                 f"\n\n---\n\nReply A:\n\n{drafts[(task.id, a)]}\n\n---\n\nReply B:\n\n{drafts[(task.id, b)]}"
             )
-            db.commit()
-            result, used = _call(
-                JUDGE,
-                {"prompt": ask, "system": JUDGE_SYSTEM, "schema": JUDGE_SCHEMA, "max_tokens": JUDGE_TOKENS},
-                "the pairs were not judged",
-                model=model,
+            wanted.append((pair, order, a, b))
+            asks.append({"prompt": ask, "system": JUDGE_SYSTEM, "schema": JUDGE_SCHEMA, "max_tokens": JUDGE_TOKENS})
+    db.commit()
+    written = 0
+    failures: list[str] = []
+    made = _each(JUDGE, asks, "the pairs were not judged", model=model)
+    for n, ((pair, order, a, b), got) in enumerate(zip(wanted, made, strict=True)):
+        progress(n, len(wanted), f"Judging {len(wanted)} pairs and orders", "judge")
+        if isinstance(got, str):
+            failures.append(f"pair {pair.id}: {got}")
+            continue
+        result, used = got
+        found: object = result.get("json")
+        if not isinstance(found, dict):
+            failures.append(f"the model judge's answer on pair {pair.id} was not the JSON asked for")
+            continue
+        verdict: dict[str, Any] = found  # pyright: ignore[reportUnknownVariableType] - JSON, checked below
+        pick = {"A": a, "B": b, "tie": "tie", "neither": "neither"}
+        if verdict.get("send") not in pick or verdict.get("like") not in pick:
+            failures.append(f"the model judge's answer on pair {pair.id} chose none of A, B, tie or neither")
+            continue
+        db.add(
+            WritingVerdict(
+                pair_id=pair.id,
+                judge=used,
+                order=order,
+                send=pick[str(verdict["send"])],
+                like=pick[str(verdict["like"])],
+                explanation=str(verdict.get("explanation") or ""),
+                created=_now(),
             )
-            found: object = result.get("json")
-            if not isinstance(found, dict):
-                raise PilotFailed(f"The model judge's answer on pair {pair.id} was not the JSON asked for.")
-            got: dict[str, Any] = found  # pyright: ignore[reportUnknownVariableType] - JSON, checked below
-            pick = {"A": a, "B": b, "tie": "tie", "neither": "neither"}
-            if got.get("send") not in pick or got.get("like") not in pick:
-                raise PilotFailed(f"The model judge's answer on pair {pair.id} chose none of A, B, tie or neither.")
-            db.add(
-                WritingVerdict(
-                    pair_id=pair.id,
-                    judge=used,
-                    order=order,
-                    send=pick[str(got["send"])],
-                    like=pick[str(got["like"])],
-                    explanation=str(got.get("explanation") or ""),
-                    created=_now(),
-                )
-            )
-            db.commit()
-            written += 1
+        )
+        db.commit()
+        written += 1
+    if failures:
+        raise _failed("verdicts were not given", failures, len(wanted))
     return Judged(judge=model, verdicts=written)
 
 
