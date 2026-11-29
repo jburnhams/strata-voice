@@ -4,6 +4,19 @@ Newest first, grouped by day. One entry per change, in the same commit or PR as 
 
 ## 2026-11-29
 
+**strata-voice: a mail of only pasted pictures is wordless (branch `claude/project-thread-l0qkez`)**
+Jonathan marked a personal mail "not mine" in the cleaning sample whose whole text was `[image: image.png][image: image.png]`, Gmail's stand-in for two pasted pictures: counted as six words, it passed as writing. On the live corpus that shape is 1,268 personal and 767 work mails, all but this one already trivial. His other two "not mine" personal mails (an announcement and a web page, pasted without a quote header) are one-offs his marks already keep out.
+- `src/stratavoice/writing/clean.py`: new `IMAGE_PLACEHOLDER`; `words` leaves the placeholders out, so word counts, the trivial rule, copies and the leak check see only what the person wrote.
+- `tests/unit/test_writing_clean.py`: placeholders are not words, and a mail of only pictures is trivial.
+
+**strata-voice: YouTube as a forum, reviews as a medium (branch `claude/project-thread-l0qkez`)**
+Jonathan asked for the other sources in strata-takeout (YouTube, Google Maps reviews, Strava, Amazon). strata-takeout's #38 puts them in `my_writing`: YouTube as platform `youtube` (comments, kind `comment`; live-chat lines, kind `chat`; his uploads' descriptions, kind `post`, grouped by video), and the rest as platform `posts`, kind `post`, source `maps-review`, `strava-activity` or `amazon-review`.
+- `src/stratavoice/writing/corpus.py`: `FORUMS` adds `youtube`; new `PUBLIC_CHAT`, so a YouTube live-chat line (no conversation to join it with) goes with the posts as `forum` instead of the chat path, where it would have been a "chat with one person"; new `REVIEWS` and medium `review` for Maps and Amazon reviews, written for strangers about a place or a thing; Strava notes stay `social`.
+- `web/src/api.ts`: `mediumNames` adds `review: 'Reviews'`.
+- `tests/utils/writing.py`: `Source.mine` takes a `source`.
+- `tests/unit/test_writing_corpus.py`: a test of the three mappings.
+- `docs/written-voice.md`: the mediums list.
+
 **strata-voice: Reddit as a medium of its own, its quotes taken out (branch `claude/project-thread-l0qkez`)**
 Jonathan asked for the new Reddit export (and every other chat and social source) in the corpus. Measured in the export before it loaded: about 7,000 comments, 256k words, more than every other post and comment together; 25 comments quote who they answer (`&gt; `, Reddit's export keeps the markdown HTML-escaped), 167 hold markdown links. strata-takeout's Reddit loader (its #37) puts posts and comments in `my_writing` as platform `reddit`, kinds `post` and `comment`, and direct messages and chat as `chat`, which the existing chat path already takes.
 - `src/stratavoice/writing/clean.py`: `clean_post`: a post's or comment's quoted lines (`> `, `&gt; `) go as `quote` spans; markdown links and emphasis stay, as how the person writes there. "[deleted]" and "[removed]" are one word, so already set aside as trivial.

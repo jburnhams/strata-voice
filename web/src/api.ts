@@ -157,6 +157,7 @@ const mediumNames: Record<string, string> = {
   'chat-group': 'Group chats',
   social: 'Posts and comments',
   forum: 'Forum posts and comments',
+  review: 'Reviews',
   prompt: 'Prompts to assistants',
 }
 

@@ -353,8 +353,13 @@ def automated(subject: str | None, text: str) -> bool:
     )
 
 
+# Gmail's stand-in for a picture pasted into a mail ("[image: image.png]"): a file name, not a word the person wrote, so
+# a mail of only pictures counts as wordless (trivial) rather than as six words of writing
+IMAGE_PLACEHOLDER = re.compile(r"\[image: [^\]\n]{0,200}\]")
+
+
 def words(text: str) -> list[str]:
-    return WORD.findall(text.lower())
+    return WORD.findall(IMAGE_PLACEHOLDER.sub(" ", text).lower())
 
 
 def leaks(text: str, replied: str) -> bool:

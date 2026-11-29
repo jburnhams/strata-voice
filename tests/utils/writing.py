@@ -52,6 +52,7 @@ class Source:
         platform: str = "whatsapp",
         kind: str = "chat",
         conversation: str | None = "c1",
+        source: str = "test",
         recipients: str | None = None,
         subject: str | None = None,
         in_reply_to: str | None = None,
@@ -62,8 +63,9 @@ class Source:
         it out, as a line the context view lacks). Returns its id."""
         sid = str(next(self.ids))
         self._run(
-            "INSERT INTO my_writing VALUES (:p, 'test', 'a', :k, NULL, :w, :at, :c, NULL, :r, :s, :t, 0, :irt, :id)",
+            "INSERT INTO my_writing VALUES (:p, :src, 'a', :k, NULL, :w, :at, :c, NULL, :r, :s, :t, 0, :irt, :id)",
             p=platform,
+            src=source,
             k=kind,
             w=work,
             at=when.isoformat(),

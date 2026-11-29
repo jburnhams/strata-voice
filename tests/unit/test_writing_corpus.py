@@ -195,6 +195,49 @@ def test_a_forums_comments_are_their_own_medium_one_group_a_thread_and_quotes_go
     assert first.group_key == second.group_key
 
 
+def test_youtube_is_a_forum_its_live_chat_a_post_and_reviews_their_own_medium(
+    db_session: Session, writing_source: Source
+) -> None:
+    s = writing_source
+    s.mine(
+        "Brilliant walkthrough, the second half saved my whole weekend.",
+        at(0),
+        platform="youtube",
+        kind="comment",
+        conversation="v1",
+    )
+    # a live-chat line has no timeline to join: it stands alone as the forum's, in the video's group
+    s.mine(
+        "Hello from the rainy north, enjoying the stream!",
+        at(1),
+        platform="youtube",
+        kind="chat",
+        conversation="v1",
+        timeline=False,
+    )
+    s.mine(
+        "Friendly staff and the best scones for miles around.",
+        at(2),
+        platform="posts",
+        kind="post",
+        conversation="maps-review:1",
+        source="maps-review",
+    )
+    s.mine(
+        "Legs heavy after yesterday, but the hill felt easier.",
+        at(3),
+        platform="posts",
+        kind="post",
+        conversation="strava-activity:2",
+        source="strava-activity",
+    )
+    build(db_session, s)
+    comment, chat, review, run = rows(db_session)
+    assert (comment.medium, chat.medium, chat.kind) == ("forum", "forum", "chat")
+    assert comment.group_key == chat.group_key
+    assert (review.medium, run.medium) == ("review", "social")
+
+
 def test_trivial_copies_assisted_and_the_sample(
     db_session: Session, writing_source: Source, monkeypatch: pytest.MonkeyPatch
 ) -> None:

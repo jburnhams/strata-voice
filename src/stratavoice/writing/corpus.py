@@ -55,10 +55,16 @@ SAMPLE_SIZE = 50
 VERDICTS = ("clean", "quote", "signature", "not-mine", "other")
 
 EMAIL, CHAT, POST, COMMENT, PROMPT = "email", "chat", "post", "comment", "prompt"
-MEDIUMS = ("email-personal", "email-work", "chat-direct", "chat-group", "social", "forum", "prompt")
-FORUMS = frozenset(
-    {"reddit"}
-)  # platforms of public threads with strangers, a register of their own, not friends' feeds
+MEDIUMS = ("email-personal", "email-work", "chat-direct", "chat-group", "social", "forum", "review", "prompt")
+# platforms of public threads with strangers, a register of their own, not friends' feeds (YouTube: comments under
+# videos, and the descriptions of the person's own uploads, grouped with the video's comments)
+FORUMS = frozenset({"reddit", "youtube"})
+# platforms whose chat lines are a public stream under a video, not a conversation: no one to join them with, so they
+# are posts of the forum, not chats
+PUBLIC_CHAT = frozenset({"youtube"})
+# sources of reviews written for strangers about a place or a thing (strata-takeout's `posts` schema); its other
+# source, Strava activity notes, is written for the people who follow the person, so it is `social`
+REVIEWS = frozenset({"maps-review", "amazon-review"})
 
 
 class Removed(ApiModel):
@@ -290,8 +296,8 @@ def _emails(src: Engine, rows: list[Written]) -> tuple[list[Entry], int]:
 
 
 def _others(rows: list[Written]) -> Iterator[Entry]:
-    """Posts, comments and prompts to an assistant: each one as it is, with the lines it quotes taken out of a post
-    or comment. A forum's comments in one thread are one group, so a thread never lands on both sides of the split;
+    """Posts, comments, reviews and prompts to an assistant: each one as it is, with the lines it quotes taken out of
+    a post or comment. A forum's comments in one thread are one group, so a thread never lands on both sides of the split;
     anything else is a group of its own."""
     for w in rows:
         if w.kind == PROMPT:
@@ -299,11 +305,12 @@ def _others(rows: list[Written]) -> Iterator[Entry]:
         else:
             kept, spans = clean.clean_post(w.text)
         forum = w.platform in FORUMS and w.kind != PROMPT
+        review = w.platform == "posts" and w.source in REVIEWS
         yield Entry(
             platform=w.platform,
             source=w.source,
             kind=w.kind,
-            medium=PROMPT if w.kind == PROMPT else "forum" if forum else "social",
+            medium=PROMPT if w.kind == PROMPT else "forum" if forum else "review" if review else "social",
             work=w.work,
             parts=[w],
             text=kept,
@@ -428,7 +435,8 @@ def build(db: Session, src: Engine, progress: Callable[..., None] = report_progr
         raise ValueError(f"{settings.writing_tables()[0]} holds nothing: there is no writing to build from.")
     by_kind: dict[str, list[Written]] = defaultdict(list)
     for w in rows:
-        by_kind[EMAIL if w.platform == EMAIL else w.kind].append(w)
+        kind = POST if w.kind == CHAT and w.platform in PUBLIC_CHAT else w.kind
+        by_kind[EMAIL if w.platform == EMAIL else kind].append(w)
     progress(0, None, f"{len(rows)} rows; joining chat lines", "join")
     entries = list(_chats(src, by_kind[CHAT]))
     joined = sum(len(e.parts) - 1 for e in entries)
