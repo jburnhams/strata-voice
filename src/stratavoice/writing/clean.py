@@ -276,7 +276,9 @@ def clean_email(
     return "".join(out).rstrip(), spans
 
 
-QUOTED_POST = re.compile(r"\s*(>|&gt;)")  # a forum quotes in markdown, which an export may keep HTML-escaped
+# A forum quotes in markdown (`> `), which an export may keep HTML-escaped; `>!...!<` is Reddit's spoiler, the
+# person's own words.
+QUOTED_POST = re.compile(r"\s*(>|&gt;)(?!!)")
 
 
 def clean_post(text: str) -> tuple[str, list[Span]]:

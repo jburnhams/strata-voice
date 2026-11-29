@@ -253,3 +253,5 @@ def test_a_post_keeps_its_markdown_and_loses_its_quotes() -> None:
     assert [k for k, _, _ in spans] == ["quote"]
     assert clean.clean_post("&gt; quoted\nmine")[0] == "mine"
     assert clean.clean_post("all mine") == ("all mine", [])
+    for spoiler in (">!the ending was a let-down!<", "&gt;!the ending was a let-down!&lt;"):
+        assert clean.clean_post(spoiler) == (spoiler, [])
