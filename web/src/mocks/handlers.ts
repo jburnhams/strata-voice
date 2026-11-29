@@ -11,6 +11,8 @@
 import { delay, HttpResponse, http } from 'msw'
 import {
   type Coverage,
+  type Pair,
+  type PilotSummary,
   type Progress,
   type Prompt,
   type PromptPage,
@@ -45,6 +47,7 @@ import {
   uncheckedScore,
   written,
 } from './fixtures'
+import { pilotDone, pilotEmpty, pilotPairs, pilotSummary } from './pilot-sample'
 import { buildJob, manyWriting, runningBuild, writingBare, writingNever, writingRows, writingSummary } from './writing-sample'
 
 /** What the mock server holds. Writes change it, so a test can keep a take and see the queue move on. */
@@ -57,6 +60,9 @@ export const mock = {
   sentences: [...kitchenSentences] as Take[],
   writing: { ...writingSummary } as WritingSummary,
   writingRows: writingRows.map(w => ({ ...w })) as Writing[],
+  pilot: { ...pilotSummary } as PilotSummary,
+  pairs: pilotPairs.map(p => ({ ...p })) as Pair[],
+  answers: [] as { id: number; send: string; like: string }[],
 }
 
 /** Back to the healthy state: call between tests and stories. */
@@ -69,6 +75,9 @@ export function resetMock() {
   mock.sentences = [...kitchenSentences]
   mock.writing = { ...writingSummary }
   mock.writingRows = writingRows.map(w => ({ ...w }))
+  mock.pilot = { ...pilotSummary }
+  mock.pairs = pilotPairs.map(p => ({ ...p }))
+  mock.answers = []
 }
 
 // Matched as paths, so they answer whatever origin and base the app runs under.
@@ -102,6 +111,9 @@ export const paths = {
   writingPage: '/api/writing/page',
   writingCheck: '/api/writing/check',
   writingMark: '/api/writing/:id/check',
+  pilot: '/api/writing/pilot',
+  pilotPairs: '/api/writing/pilot/pairs',
+  pilotPair: '/api/writing/pilot/pairs/:id',
 } as const
 
 const withTakes = (p: Prompt): Prompt => ({ ...p, takes: mock.takes.filter(t => t.prompt_id === p.id).length })
@@ -315,6 +327,16 @@ export const handlers = [
     return mark(Number(params.id), verdict)
   }),
   http.delete(at(paths.writingMark), ({ params }) => mark(Number(params.id), null)),
+  http.get(at(paths.pilot), () => HttpResponse.json(mock.pilot)),
+  http.get(at(paths.pilotPairs), () => HttpResponse.json(mock.pairs.filter(p => !mock.answers.some(a => a.id === p.id)))),
+  http.post(at(paths.pilotPair), async ({ request, params }) => {
+    const found = mock.pairs.find(p => p.id === Number(params.id))
+    if (!found) return refused(`There is no pilot pair ${String(params.id)}.`, 404)
+    const { send, like } = (await request.json()) as { send: string; like: string }
+    mock.answers = [...mock.answers.filter(a => a.id !== found.id), { id: found.id, send, like }]
+    mock.pilot = { ...mock.pilot, judged: mock.pilot.judged + 1 }
+    return HttpResponse.json(found)
+  }),
   http.delete(at(paths.take), ({ params }) => {
     const found = mock.takes.find(t => t.id === Number(params.id))
     if (!found) return refused(`There is no take ${String(params.id)}.`, 404)
@@ -472,4 +494,11 @@ export const writingMarkFails = http.post(at(paths.writingMark), down)
 /** Built with no sample to check, no flags and nothing assisted. */
 export const writingNoSample = http.get(at(paths.writing), () => HttpResponse.json(writingBare))
 /** 70 pieces of chat: three pages. */
+/** The pilot not drawn yet: nothing to compare. */
+export const pilotNone = http.get(at(paths.pilot), () => HttpResponse.json(pilotEmpty))
+/** Every pair answered: the results. */
+export const pilotFinished = http.get(at(paths.pilot), () => HttpResponse.json(pilotDone))
+export const pilotError = http.get(at(paths.pilot), down)
+export const pilotPairsError = http.get(at(paths.pilotPairs), down)
+export const pilotAnswerFails = http.post(at(paths.pilotPair), down)
 export const writingMany = http.get(at(paths.writingPage), ({ request }) => HttpResponse.json(writingPage(request.url, manyWriting)))

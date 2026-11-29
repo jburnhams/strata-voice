@@ -28,6 +28,7 @@ The plan (step 1 the corpus, step 2 a preregistered pilot of ways to show a mode
   - [ ] On the deploy machine: build it against the live views, then Jonathan checks each medium's sample (aim: 48 of 50 cleaned right) before step 2.
 - [ ] **W2. Pilot**: dev reply tasks, generated replies from each arm, blind pairs judged on a screen.
   - [x] The pilot's backend (2026-11-29, `writing/pilot.py`): tasks and briefs, the five arms through `write` and `text-embed`, the pairs, the model judge, the results; `writing pilot draw|draft|judge|results`.
-  - [ ] The Compare tab (blind pairs, both questions, keys), then draw and draft on the deploy machine and judge the 150 pairs.
+  - [x] The Compare tab (2026-11-29): blind pairs, both questions, keys, results once all are answered.
+  - [ ] Draw and draft on the deploy machine, then judge the 150 pairs.
 
 The app was made from python-app-template on 2026-11-23; the template's milestones are in its own repository.

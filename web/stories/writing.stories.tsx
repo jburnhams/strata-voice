@@ -1,5 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import {
+  pilotFinished,
+  pilotNone,
   writingBuildFailed,
   writingBuilding,
   writingCheckError,
@@ -34,6 +36,15 @@ export const Check: Story = { render: () => <AppAt route="/writing?tab=check" />
 export const CheckDone: Story = { render: () => <AppAt route="/writing?tab=check&medium=email-work" /> }
 /** The sample could not be read. */
 export const CheckError: Story = { render: () => <AppAt route="/writing?tab=check" />, beforeEach: ({ msw }) => msw.use(writingCheckError) }
+/** Step 2's blind pairs: the conversation, two replies, the first of the two questions. */
+export const Compare: Story = { render: () => <AppAt route="/writing?tab=compare" /> }
+/** The pilot not drawn yet: how to make the pairs. */
+export const CompareNothing: Story = { render: () => <AppAt route="/writing?tab=compare" />, beforeEach: ({ msw }) => msw.use(pilotNone) }
+/** Every pair answered: the results by contrast. */
+export const CompareResults: Story = {
+  render: () => <AppAt route="/writing?tab=compare" />,
+  beforeEach: ({ msw }) => msw.use(pilotFinished),
+}
 /** No sample, nothing flagged, nothing assisted. */
 export const Bare: Story = { beforeEach: ({ msw }) => msw.use(writingNoSample) }
 /** Never built: the first build is offered. */
