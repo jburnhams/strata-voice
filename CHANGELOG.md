@@ -4,6 +4,14 @@ Newest first, grouped by day. One entry per change, in the same commit or PR as 
 
 ## 2026-11-29
 
+**strata-voice: Reddit as a medium of its own, its quotes taken out (branch `claude/project-thread-l0qkez`)**
+Jonathan asked for the new Reddit export (and every other chat and social source) in the corpus. Measured in the export before it loaded: about 7,000 comments, 256k words, more than every other post and comment together; 25 comments quote who they answer (`&gt; `, Reddit's export keeps the markdown HTML-escaped), 167 hold markdown links. strata-takeout's Reddit loader (its #37) puts posts and comments in `my_writing` as platform `reddit`, kinds `post` and `comment`, and direct messages and chat as `chat`, which the existing chat path already takes.
+- `src/stratavoice/writing/clean.py`: `clean_post`: a post's or comment's quoted lines (`> `, `&gt; `) go as `quote` spans; markdown links and emphasis stay, as how the person writes there. "[deleted]" and "[removed]" are one word, so already set aside as trivial.
+- `src/stratavoice/writing/corpus.py`: the `forum` medium (`FORUMS`, Reddit for now): public threads with strangers are not friends' feeds, and kept apart they get their own cleaning sample. A forum's comments in one thread are one group for the split. Every post and comment (Facebook too) has its quoted lines taken out.
+- `web/src/api.ts`: the medium's name, "Forum posts and comments".
+- `tests/unit/test_writing_clean.py`, `tests/unit/test_writing_corpus.py`: quotes in either form, markdown kept, the medium and the thread group.
+- `docs/written-voice.md`: the medium.
+
 **strata-voice: a chat with one person was filed as a group (branch `claude/project-thread-l0qkez`)**
 Measured on the live corpus while looking at the new sources Jonathan added: 72,827 of his WhatsApp lines are in chats with one person, but only 335 were in `chat-direct`. His own lines with no words (photos, stickers, deleted messages) are in the context view as his ("me") but not in `my_writing`, so they were counted as a second person (183 of 302 one-to-one WhatsApp chats), and they broke runs of his lines as if someone else had spoken.
 - `src/stratavoice/writing/corpus.py`: `_chats` learns who the person is in each platform's timelines (the senders of their own lines) and leaves those senders out of the people counted; `_runs` steps over their wordless lines instead of ending a run. The frozen split rule is unchanged, but its held-out correspondents were drawn while most one-to-one WhatsApp chats were filed as groups, so few of them could be chosen: redrawing it (`writing_splits` emptied before the next build) is Jonathan's call, since nothing has been tested against it yet.

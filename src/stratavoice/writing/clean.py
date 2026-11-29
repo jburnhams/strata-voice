@@ -276,6 +276,36 @@ def clean_email(
     return "".join(out).rstrip(), spans
 
 
+# A forum quotes in markdown (`> `), which an export may keep HTML-escaped; `>!...!<` is Reddit's spoiler, the
+# person's own words.
+QUOTED_POST = re.compile(r"\s*(>|&gt;)(?!!)")
+
+
+def clean_post(text: str) -> tuple[str, list[Span]]:
+    """The person's own words of a post or comment: the lines quoting whoever they answer (`> ` in markdown, or
+    `&gt; ` as Reddit's export keeps it) go, as spans; everything else, markdown links and emphasis included, is how
+    they write there and stays."""
+    ls = _lines(text)
+    spans: list[Span] = []
+    i = 0
+    while i < len(ls):
+        if QUOTED_POST.match(ls[i][1]):
+            e = i
+            while e < len(ls) and (QUOTED_POST.match(ls[e][1]) or not ls[e][1].strip()):
+                e += 1
+            spans.append((QUOTE, ls[i][0], ls[e][0] if e < len(ls) else len(text)))
+            i = e
+            continue
+        i += 1
+    out: list[str] = []
+    at = 0
+    for _, start, end in spans:
+        out.append(text[at:start])
+        at = end
+    out.append(text[at:])
+    return "".join(out).strip(), spans
+
+
 def learn_signatures(texts: Iterable[str]) -> frozenset[tuple[str, ...]]:
     """The trailing blocks of lines that end at least `SIGNATURE_REPEATS` of the mails (already cleaned of quotes)
     and look like a signature rather than a sign-off: three or more lines, or contact details."""

@@ -244,3 +244,14 @@ def test_mail_a_program_sent(subject: str | None, text: str) -> None:
 )
 def test_mail_the_person_wrote(subject: str | None, text: str) -> None:
     assert not clean.automated(subject, text)
+
+
+def test_a_post_keeps_its_markdown_and_loses_its_quotes() -> None:
+    text = "> you said it was fine\n>\n> twice\n\nIt was not. See [the docs](https://example/x) and *read* them.\n"
+    kept, spans = clean.clean_post(text)
+    assert kept == "It was not. See [the docs](https://example/x) and *read* them."
+    assert [k for k, _, _ in spans] == ["quote"]
+    assert clean.clean_post("&gt; quoted\nmine")[0] == "mine"
+    assert clean.clean_post("all mine") == ("all mine", [])
+    for spoiler in (">!the ending was a let-down!<", "&gt;!the ending was a let-down!&lt;"):
+        assert clean.clean_post(spoiler) == (spoiler, [])

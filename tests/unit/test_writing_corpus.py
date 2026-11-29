@@ -168,6 +168,33 @@ def test_posts_comments_and_prompts_stand_alone(db_session: Session, writing_sou
     assert post.group_key != prompt.group_key
 
 
+def test_a_forums_comments_are_their_own_medium_one_group_a_thread_and_quotes_go(
+    db_session: Session, writing_source: Source
+) -> None:
+    s = writing_source
+    s.mine(
+        "&gt; it never rains there\n\nIt rained every day we were there, all week long.",
+        at(0),
+        platform="reddit",
+        kind="comment",
+        conversation="t3_abc",
+    )
+    s.mine(
+        "And the week after that, too, now that I think about it.",
+        at(1),
+        platform="reddit",
+        kind="comment",
+        conversation="t3_abc",
+    )
+    build(db_session, s)
+    first, second = rows(db_session)
+    assert (first.medium, second.medium) == ("forum", "forum")
+    assert first.text == "It rained every day we were there, all week long."
+    assert first.original is not None
+    assert json.loads(first.removed)[0][0] == "quote"
+    assert first.group_key == second.group_key
+
+
 def test_trivial_copies_assisted_and_the_sample(
     db_session: Session, writing_source: Source, monkeypatch: pytest.MonkeyPatch
 ) -> None:
