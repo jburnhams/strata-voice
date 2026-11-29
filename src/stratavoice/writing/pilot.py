@@ -30,6 +30,7 @@ decision, 2026-11-28); none of it goes into the repository."""
 
 from __future__ import annotations
 
+import contextlib
 import datetime
 import hashlib
 import json
@@ -37,10 +38,10 @@ import logging
 import math
 import random
 from collections import defaultdict
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Generator, Iterable, Sequence
 from typing import Any
 
-from sqlalchemy import Engine, func, select
+from sqlalchemy import Engine, func, or_, select
 from sqlalchemy.orm import Session
 from strata_python.clients import models as sm
 from strata_python.contracts import ApiModel
@@ -231,9 +232,29 @@ def shares_run(text: str, other: str, n: int = BRIEF_RUN) -> bool:
 
 
 def _usable() -> list[Any]:
-    """Rows that may be an example or a task: not trivial, not flagged (a copy, a leak, sent by a program), not
-    written with an assistant's help."""
-    return [Writing.trivial.is_(False), Writing.flags == "", Writing.assisted.is_(False)]
+    """Rows that may be an example, a task or a judge's reference: not trivial, not flagged (a copy, a leak, sent by
+    a program), not written with an assistant's help, and not marked wrong in the cleaning check (not the person's
+    words, or a quote or signature left in): only rows unchecked or checked as cleaned right."""
+    return [
+        Writing.trivial.is_(False),
+        Writing.flags == "",
+        Writing.assisted.is_(False),
+        or_(Writing.checked_as.is_(None), Writing.checked_as == "clean"),
+    ]
+
+
+@contextlib.contextmanager
+def _between_calls(db: Session) -> Generator[None]:
+    """Keep what is loaded loaded across commits. Every step commits before each call to strata-models, so no
+    transaction sits idle while a model works (the shared Postgres ends one after 2 min idle); with the default
+    expire-on-commit, the next read of a loaded row would open a new transaction straight away and hold it through
+    the call. The rows read here are not changed by anyone else while a step runs."""
+    before = db.expire_on_commit
+    db.expire_on_commit = False
+    try:
+        yield
+    finally:
+        db.expire_on_commit = before
 
 
 def _call(role: str, params: dict[str, Any], what: str, model: str | None = None) -> tuple[sm.Json, str]:
@@ -303,6 +324,11 @@ def _brief(w: Writing, turns: list[Turn]) -> tuple[str, str] | None:
 
 def draw(db: Session, src: Engine, progress: Callable[..., None] = report_progress) -> Drawn:
     """Draw the missing tasks: `PER_MEDIUM` for each of `MEDIUMS`, one per thread, from the dev split."""
+    with _between_calls(db):
+        return _draw(db, src, progress)
+
+
+def _draw(db: Session, src: Engine, progress: Callable[..., None]) -> Drawn:
     added: dict[str, int] = dict.fromkeys(MEDIUMS, 0)
     refused = 0
     for medium in MEDIUMS:
@@ -404,6 +430,7 @@ class _Pool:
             .limit(POOL)
         ).all()
         self.rows = list(rows)
+        db.commit()  # the reads are done: no transaction stays open while the rows are embedded
         found = contexts(src, self.rows)
         self.inbound = {k: turns[-1].text for k, turns in found.items()}
         self.text_vec = dict(zip([w.key for w in self.rows], _embed([w.text for w in self.rows]), strict=True))
@@ -501,6 +528,11 @@ def _pairs(db: Session) -> int:
 
 def draft(db: Session, src: Engine, progress: Callable[..., None] = report_progress) -> Drafted:
     """Write every arm's draft that is missing, then pair the tasks that are complete."""
+    with _between_calls(db):
+        return _draft(db, src, progress)
+
+
+def _draft(db: Session, src: Engine, progress: Callable[..., None]) -> Drafted:
     tasks = db.scalars(select(WritingTask).order_by(WritingTask.id)).all()
     if not tasks:
         raise PilotFailed("There are no pilot tasks yet: draw them first (strata-voice writing pilot draw).")
@@ -515,6 +547,7 @@ def draft(db: Session, src: Engine, progress: Callable[..., None] = report_progr
         if task.medium not in pools:
             pools[task.medium] = _Pool(db, src, task.medium)
         pool = pools[task.medium]
+        db.commit()
         (query,) = _embed([json.loads(task.context)[-1][1]])
         shown: dict[str, list[Writing] | None] = {
             "A0": None,
@@ -702,6 +735,11 @@ def _references(db: Session, medium: str) -> list[str]:
 
 def judge(db: Session, model: str = JUDGE_MODEL, progress: Callable[..., None] = report_progress) -> Judged:
     """The model judge's verdicts on every pair it has not judged, in both orders."""
+    with _between_calls(db):
+        return _judge(db, model, progress)
+
+
+def _judge(db: Session, model: str, progress: Callable[..., None]) -> Judged:
     done = {
         (int(p), str(o))
         for p, o in db.execute(

@@ -66,6 +66,7 @@ def row(
         content_hash=str(n),
         in_reply_to=values.pop("in_reply_to", f"m{n}" if mail else None),
         built=at(0),
+        checked_as=values.pop("checked_as", None),
     )
     db.add(w)
     db.commit()
@@ -78,7 +79,14 @@ def answered(src: Source, w: Writing, inbound: str = "Did you get the tickets? A
         src.mail(w.in_reply_to or "", f"{inbound}\n\n-- \nSent from my phone")
     else:
         when = w.at.replace(tzinfo=datetime.UTC)  # SQLite gives it back without its zone
-        src.theirs("them", when - datetime.timedelta(minutes=5), conversation=w.conversation or "", body=inbound)
+        # its own id, apart from the row ids (the stand-in's own counter would clash with them)
+        src.theirs(
+            "them",
+            when - datetime.timedelta(minutes=5),
+            conversation=w.conversation or "",
+            sid=f"them-{w.source_ids}",
+            body=inbound,
+        )
         src.theirs("me", when, conversation=w.conversation or "", sid=w.source_ids, body=w.text)
     return w
 
@@ -130,11 +138,11 @@ def test_what_a_reply_answers_is_found_for_mail_and_chat(db_session: Session, wr
     opener = row(db_session, "chat-direct", "dev")  # starts its conversation: nothing before it
     src.theirs("me", at(0), conversation=opener.conversation or "", sid=opener.source_ids, body=opener.text)
     late = row(db_session, "chat-direct", "dev")  # the other person's line was a day before
-    src.theirs("them", at(0, days=-1), conversation=late.conversation or "", body="see you")
+    src.theirs("them", at(0, days=-1), conversation=late.conversation or "", sid="them-late", body="see you")
     src.theirs("me", at(0), conversation=late.conversation or "", sid=late.source_ids, body=late.text)
     unanswered = row(db_session, "email-work", "dev")  # its mail is not in the views
     lost = row(db_session, "chat-direct", "dev")  # its own line is not in the timeline
-    src.theirs("them", at(0), conversation=lost.conversation or "", body="hello")
+    src.theirs("them", at(0), conversation=lost.conversation or "", sid="them-lost", body="hello")
     found = pilot.contexts(src.engine, [mail, chat, opener, late, unanswered, lost])
     assert set(found) == {mail.key, chat.key}
     assert found[mail.key] == [pilot.Turn(who="them", text="Did you get the tickets? And the boiler parts?")]
@@ -454,3 +462,38 @@ def test_a_model_that_takes_too_long_names_the_step(
     answered(writing_source, row(db_session, "chat-direct", "dev"))
     with pytest.raises(pilot.PilotFailed, match="took too long, so no brief was written"):
         pilot.draw(db_session, writing_source.engine)
+
+
+def test_rows_marked_wrong_in_the_cleaning_check_are_never_used(
+    db_session: Session, writing_source: Source, served: FakeModels, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(pilot, "PER_MEDIUM", 1)
+    monkeypatch.setattr(pilot, "MEDIUMS", ("chat-direct",))
+    for verdict in ("not-mine", "quote", "signature", "other"):
+        answered(writing_source, row(db_session, "chat-direct", "dev", checked_as=verdict))
+    assert pilot.draw(db_session, writing_source.engine).added == {"chat-direct": 0}
+    clean = answered(writing_source, row(db_session, "chat-direct", "dev", checked_as="clean"))
+    assert pilot.draw(db_session, writing_source.engine).added == {"chat-direct": 1}
+    assert [t.key for t in db_session.scalars(select(WritingTask))] == [clean.key]
+
+
+def test_no_transaction_is_open_while_a_model_works(
+    db_session: Session, writing_source: Source, served: FakeModels, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(pilot, "PER_MEDIUM", 1)
+    tasks_ready(db_session, writing_source, per_medium=1)
+    open_during: list[bool] = []
+    for role in ("write", "text-embed", "judge-text"):
+        answer_of = served.results[role]
+
+        def watched(params: dict[str, Any], answer_of: Any = answer_of) -> dict[str, Any]:
+            open_during.append(db_session.in_transaction())
+            return answer_of(params) if callable(answer_of) else answer_of
+
+        served.results[role] = watched
+    pilot.draw(db_session, writing_source.engine)
+    pilot.draft(db_session, writing_source.engine)
+    pilot.judge(db_session)
+    assert open_during
+    assert not any(open_during)
+    assert db_session.expire_on_commit  # put back as it was
