@@ -45,7 +45,7 @@ LEAD_IN = re.compile(r"\s*\S.{0,250}:\s*", re.S)
 LEAD_IN_SENDER = re.compile(
     r"\d{1,4}[/.\-]\d{1,2}[/.\-]\d{1,4}|<[^<>\s]*@|\S@\S|\b(wrote|writes|schrieb|écrit|escribió|scrisse)\b", re.I
 )
-LEAD_IN_START = re.compile(r"\s*(\d{1,4}[/.\-]\d|(On|Am|Le|El|Il)\b)")
+LEAD_IN_START = re.compile(r"\s*(\d{1,4}[/.\-]\d|(On|Am|Le|El|Il)\b)")  # how a wrapped lead-in starts
 ORIGINAL = re.compile(r"\s*-{2,}\s*Original Message\s*-{2,}\s*", re.I)
 FORWARDED = re.compile(r"\s*(-{3,}\s*Forwarded message\s*-{3,}|Begin forwarded message:)\s*", re.I)
 HEADER_FROM = re.compile(r"\s*\*?From:\*?\s", re.I)
@@ -102,20 +102,22 @@ def _attribution(ls: list[tuple[int, str]], i: int) -> int:
     return 0
 
 
+def _is_lead_in(line: str) -> bool:
+    return bool(LEAD_IN.fullmatch(line) and LEAD_IN_SENDER.search(line) and not QUOTED.match(line))
+
+
 def _lead_in(ls: list[tuple[int, str]], i: int) -> int:
     """How many lines a lead-in starting at `i` takes (one, or two when a long address wrapped it), or 0; the caller
     checks that a quoted block follows."""
-    for n in (1, 2):
-        if i + n > len(ls):
-            break
-        line = " ".join(ls[k][1].strip() for k in range(i, i + n))
-        if n == 2 and not (ls[i + 1][1].strip() and LEAD_IN_START.match(ls[i][1])):
-            # A wrapped lead-in starts like one (a date, "On", "Am"), so the person's line above "Sam wrote:" is not
-            # taken with it, even when it holds an address ("send it to me@x").
-            break
-        if LEAD_IN.fullmatch(line) and LEAD_IN_SENDER.search(line) and not QUOTED.match(ls[i][1]):
-            return n
-    return 0
+    first = ls[i][1].strip()
+    if _is_lead_in(ls[i][1]):
+        return 1
+    second = ls[i + 1][1].strip() if i + 1 < len(ls) else ""
+    # A wrapped lead-in starts like one (a date, "On") and was cut at its address ("2009/1/27 Sam Smith\n<sam@x>:"),
+    # so the person's line above "Sam wrote:" is not taken with it, even one that starts "Am upstairs", "Le dortoir"
+    # or "12-1 on Monday" or holds an address: measured on the real mail, each of those was theirs.
+    wrapped = second and LEAD_IN_START.match(first) and (second.startswith("<") or first.endswith(("<", ",")))
+    return 2 if wrapped and _is_lead_in(f"{first} {second}") else 0
 
 
 def _merge(spans: list[Span]) -> list[Span]:

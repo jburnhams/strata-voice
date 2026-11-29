@@ -40,6 +40,9 @@ def test_other_clients_lead_ins_go_with_their_quote() -> None:
     cut("fine\n2009/1/27 Sam Smith\n<sam@example>:\n> new password", "fine", "quote")
     # A line of the person's with an address in it stays above a lead-in that stands on its own.
     cut("send it to me@example\nSam wrote:\n> which address?\nThanks.", "send it to me@example\nThanks.", "quote")
+    # Lines of the person's that start like a lead-in stay above one that stands on its own.
+    for mine in ("Am upstairs, come up", "28/09 works", "12-1 on Monday or Tuesday", "Le dortoir pour 40 euros"):
+        cut(f"{mine}\nSam Smith wrote:\n> when?", mine, "quote")
 
 
 def test_a_line_ending_in_a_colon_stays_without_a_sender_or_a_quote() -> None:

@@ -6,7 +6,7 @@ Newest first, grouped by day. One entry per change, in the same commit or PR as 
 
 **strata-voice: take out other mail clients' lead-ins to a quote (branch `claude/project-thread-l0qkez`)**
 Jonathan, checking the cleaning sample: a reply's quote was struck through but the line above it ("2009/1/27 <name> <address>:", Gmail's lead-in before 2010) was left in. Only "On ... wrote:" was known.
-- `src/stratavoice/writing/clean.py`: `LEAD_IN`, `LEAD_IN_SENDER` and `_lead_in`: a line of up to 250 characters ending in a colon that names a sender (a date, an address, or "wrote", "writes", "schrieb", "écrit"...) goes with the `>` block right after it, also when a long address wrapped it onto a second line. Without a quoted block after it the line stays, since it may be the person's own.
+- `src/stratavoice/writing/clean.py`: `LEAD_IN`, `LEAD_IN_SENDER` and `_lead_in`: a line of up to 250 characters ending in a colon that names a sender (a date, an address, or "wrote", "writes", "schrieb", "écrit"...) goes with the `>` block right after it, also when a long address wrapped it onto a second line (only when the first line starts like a lead-in, with a date or "On", and the break falls at the address: on the real mail, joining any line above "Sam wrote:" took four of Jonathan's own lines, such as one starting "Am upstairs"). Without a quoted block after it the line stays, since it may be the person's own.
 - `tests/unit/test_writing_clean.py`: the old Gmail lead-in, "Sam wrote:", a German one, a wrapped one, and lines that end in a colon and stay.
 - `docs/written-voice.md`: the rule.
 
