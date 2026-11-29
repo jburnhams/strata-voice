@@ -1,7 +1,8 @@
 """Taking out of a mail what the person did not write, and nothing else.
 
 A mail body as exported holds the reply and, below or between its lines, other people's words: the quoted message
-(`> ` lines, or everything after "On <date>, <name> wrote:" or an Outlook "From: / Sent:" header), a forwarded
+(`> ` lines with the line that leads in to them, such as "2009/1/27 Sam <sam@...>:", or everything after "On
+<date>, <name> wrote:" or an Outlook "From: / Sent:" header), a forwarded
 message, the person's signature (contact details pasted the same way every time) and a mail client's footer ("Sent
 from my iPhone"). Quotes in what a model learns from leak third parties' words and make a draft look like the person
 because it copies the person's correspondents (voice-research written.md W-D9), so they go; the rest of the text is
@@ -37,6 +38,13 @@ SIGNATURE_LINES = 6  # the longest trailing block counted as a signature
 LEAK_WORDS = 8  # a run of this many words also in the mail replied to is a quote left in
 
 ATTRIBUTION = re.compile(r"\s*On\b.{0,300}\bwrote:\s*", re.S)
+# Any other client's lead-in to a `>` block ("2009/1/27 Sam <sam@...>:", "Sam Smith wrote:", "Am ... schrieb Sam:"):
+# a short line ending in a colon that names a sender by a date, an address or a verb of writing. Only taken out when a
+# quoted block follows it, since without one a line like that may be the person's own ("Dates: 3/4 or 5/4:").
+LEAD_IN = re.compile(r"\s*\S.{0,250}:\s*", re.S)
+LEAD_IN_SENDER = re.compile(
+    r"\d{1,4}[/.\-]\d{1,2}[/.\-]\d{1,4}|<[^<>\s]*@|\S@\S|\b(wrote|writes|schrieb|écrit|escribió|scrisse)\b", re.I
+)
 ORIGINAL = re.compile(r"\s*-{2,}\s*Original Message\s*-{2,}\s*", re.I)
 FORWARDED = re.compile(r"\s*(-{3,}\s*Forwarded message\s*-{3,}|Begin forwarded message:)\s*", re.I)
 HEADER_FROM = re.compile(r"\s*\*?From:\*?\s", re.I)
@@ -90,6 +98,20 @@ def _attribution(ls: list[tuple[int, str]], i: int) -> int:
         return 1
     if line.lstrip().startswith("On ") and i + 1 < len(ls) and ATTRIBUTION.fullmatch(f"{line} {ls[i + 1][1].strip()}"):
         return 2
+    return 0
+
+
+def _lead_in(ls: list[tuple[int, str]], i: int) -> int:
+    """How many lines a lead-in starting at `i` takes (one, or two when a long address wrapped it), or 0; the caller
+    checks that a quoted block follows."""
+    for n in (1, 2):
+        if i + n > len(ls):
+            break
+        line = " ".join(ls[k][1].strip() for k in range(i, i + n))
+        if n == 2 and not (ls[i + 1][1].strip() and LEAD_IN_SENDER.search(ls[i][1])):
+            break  # a wrapped lead-in names its sender on its first line, so "ok" + "Sam wrote:" is not one
+        if LEAD_IN.fullmatch(line) and LEAD_IN_SENDER.search(line) and not QUOTED.match(ls[i][1]):
+            return n
     return 0
 
 
@@ -177,6 +199,16 @@ def clean_email(
         if ORIGINAL.fullmatch(line) or _header(ls, i):
             cut = (i, QUOTE)
             break
+        n = _lead_in(ls, i)
+        if n:
+            j = i + n
+            while j < len(ls) and not ls[j][1].strip():
+                j += 1
+            if j < len(ls) and QUOTED.match(ls[j][1]):
+                e = _block_end(ls, j)
+                spans.append((QUOTE, ls[i][0], ls[e][0] if e < len(ls) else len(text)))
+                i = e
+                continue
         n = _attribution(ls, i)
         if n:
             j = i + n

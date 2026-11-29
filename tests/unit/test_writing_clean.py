@@ -30,6 +30,21 @@ def test_an_attribution_wrapped_onto_two_lines() -> None:
     cut(text, "Yes.", "quote")
 
 
+def test_other_clients_lead_ins_go_with_their_quote() -> None:
+    # Gmail before 2010 wrote the date and the sender, with no "On" or "wrote".
+    text = "I assume they reset it?\n\n2009/1/27 Sam Smith <sam@example>:\n> I've got the new password now.\n>\n"
+    cut(text, "I assume they reset it?", "quote")
+    cut("ok\nSam Smith wrote:\n> later?\nyes", "ok\nyes", "quote")
+    cut("ja\nAm 3. März 2020 um 10:00 schrieb Sam:\n\n> Freitag?", "ja", "quote")
+    # Wrapped onto two lines by a long address.
+    cut("fine\n2009/1/27 Sam Smith\n<sam@example>:\n> new password", "fine", "quote")
+
+
+def test_a_line_ending_in_a_colon_stays_without_a_sender_or_a_quote() -> None:
+    cut("Here is what she said:\n> no\nso no", "Here is what she said:\nso no", "quote")
+    cut("Dates 3/4 or 5/4:\nboth fine", "Dates 3/4 or 5/4:\nboth fine")
+
+
 def test_an_attribution_without_quote_marks_takes_the_rest() -> None:
     # An HTML mail flattened to text: the quoted message follows with no `>`.
     text = "Will do.\n\nOn Mon, Jan 6, 2020 at 9:12 AM Sam wrote:\nPlease send the file.\nThanks"
