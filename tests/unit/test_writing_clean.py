@@ -36,6 +36,9 @@ def test_other_clients_lead_ins_go_with_their_quote() -> None:
     cut(text, "I assume they reset it?", "quote")
     cut("ok\nSam Smith wrote:\n> later?\nyes", "ok\nyes", "quote")
     cut("ja\nAm 3. März 2020 um 10:00 schrieb Sam:\n\n> Freitag?", "ja", "quote")
+    # The same with its colon lost, from an HTML mail flattened to text.
+    text = "It may time out.\n\n2009/8/24 Sam Smith <sam@example>\n\n> Hi Jonathan,\n>\n> Can you zip them?\n>\n"
+    cut(text, "It may time out.", "quote")
     # Wrapped onto two lines by a long address.
     cut("fine\n2009/1/27 Sam Smith\n<sam@example>:\n> new password", "fine", "quote")
     # A line of the person's with an address in it stays above a lead-in that stands on its own.
@@ -48,6 +51,8 @@ def test_other_clients_lead_ins_go_with_their_quote() -> None:
 def test_a_line_ending_in_a_colon_stays_without_a_sender_or_a_quote() -> None:
     cut("Here is what she said:\n> no\nso no", "Here is what she said:\nso no", "quote")
     cut("Dates 3/4 or 5/4:\nboth fine", "Dates 3/4 or 5/4:\nboth fine")
+    # Without a colon a date needs an address in angle brackets after it to be a lead-in.
+    cut("12/3/2010 at the office\n> where?", "12/3/2010 at the office", "quote")
 
 
 def test_an_attribution_wrapped_onto_three_lines_and_a_starred_outlook_header() -> None:

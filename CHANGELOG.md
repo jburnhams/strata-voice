@@ -4,6 +4,11 @@ Newest first, grouped by day. One entry per change, in the same commit or PR as 
 
 ## 2026-11-29
 
+**strata-voice: a Gmail lead-in that lost its colon (branch `claude/project-thread-l0qkez`)**
+Jonathan, checking the sample again after #14: "2009/8/24 <name> <address>" above a quote, with no colon (an HTML mail flattened to text), was left in.
+- `src/stratavoice/writing/clean.py`: `LEAD_IN_BARE`: a line of a date, a name and an address in angle brackets and nothing after it is a lead-in too, when a `>` block follows.
+- `tests/unit/test_writing_clean.py`: that mail, and a date line with no address that stays.
+
 **strata-voice: take out other mail clients' lead-ins to a quote (branch `claude/project-thread-l0qkez`)**
 Jonathan, checking the cleaning sample: a reply's quote was struck through but the line above it ("2009/1/27 <name> <address>:", Gmail's lead-in before 2010) was left in. Only "On ... wrote:" was known.
 - `src/stratavoice/writing/clean.py`: `LEAD_IN`, `LEAD_IN_SENDER` and `_lead_in`: a line of up to 250 characters ending in a colon that names a sender (a date, an address, or "wrote", "writes", "schrieb", "écrit"...) goes with the `>` block right after it, also when a long address wrapped it onto a second line (only when the first line starts like a lead-in, with a date or "On", and the break falls at the address: on the real mail, joining any line above "Sam wrote:" took four of Jonathan's own lines, such as one starting "Am upstairs"). Without a quoted block after it the line stays, since it may be the person's own.
