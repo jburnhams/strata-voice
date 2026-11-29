@@ -483,6 +483,58 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/writing/pilot": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Writing Pilot */
+        get: operations["get_writing_pilot_api_writing_pilot_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/writing/pilot/pairs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Writing Pilot Pairs */
+        get: operations["get_writing_pilot_pairs_api_writing_pilot_pairs_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/writing/pilot/pairs/{pair_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Post Writing Pilot Pair */
+        post: operations["post_writing_pilot_pair_api_writing_pilot_pairs__pair_id__post"];
+        /** Delete Writing Pilot Pair */
+        delete: operations["delete_writing_pilot_pair_api_writing_pilot_pairs__pair_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/writing/{writing_id}/check": {
         parameters: {
             query?: never;
@@ -512,6 +564,24 @@ export interface components {
         CheckIn: {
             /** Verdict */
             verdict: string;
+        };
+        /**
+         * ContrastResult
+         * @description One contrast (`first` against `second`), over all tasks (`medium` null) or one medium's.
+         */
+        ContrastResult: {
+            /** First */
+            first: string;
+            /** Judged */
+            judged: number;
+            like: components["schemas"]["Tally"];
+            /** Medium */
+            medium: string | null;
+            /** Pairs */
+            pairs: number;
+            /** Second */
+            second: string;
+            send: components["schemas"]["Tally"];
         };
         /**
          * Count
@@ -576,6 +646,22 @@ export interface components {
         HTTPValidationError: {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
+        };
+        /**
+         * JudgeAgreement
+         * @description How often the model judge (both orders agreeing) chose as the person did, over the pairs both answered.
+         */
+        JudgeAgreement: {
+            /** Consistent */
+            consistent: number;
+            /** Judge */
+            judge: string;
+            /** Like Agree */
+            like_agree: number;
+            /** Pairs */
+            pairs: number;
+            /** Send Agree */
+            send_agree: number;
         };
         /**
          * MediumCount
@@ -652,6 +738,57 @@ export interface components {
             next: string | null;
             /** Total */
             total: number | null;
+        };
+        /**
+         * PairIn
+         * @description The person's answers to a pilot pair: "Which would you rather send?" and "Which sounds more like you?", each
+         *     `left`, `right`, `tie` or `neither` (writing.pilot.SIDES).
+         */
+        PairIn: {
+            /** Like */
+            like: string;
+            /** Send */
+            send: string;
+        };
+        /**
+         * PairOut
+         * @description A pair to judge, blind: the conversation and the two replies, `left` and `right`, never which arm wrote them.
+         */
+        PairOut: {
+            /** Context */
+            context: components["schemas"]["Turn"][];
+            /** Id */
+            id: number;
+            /** Left */
+            left: string;
+            /** Medium */
+            medium: string;
+            /** Position */
+            position: number;
+            /** Right */
+            right: string;
+            /** Subject */
+            subject: string | null;
+        };
+        /**
+         * PilotSummary
+         * @description Where the pilot is: tasks drawn per medium, drafts written, pairs made and judged, and the results so far.
+         */
+        PilotSummary: {
+            /** Drafts */
+            drafts: number;
+            /** Judged */
+            judged: number;
+            /** Judges */
+            judges: components["schemas"]["JudgeAgreement"][];
+            /** Pairs */
+            pairs: number;
+            /** Results */
+            results: components["schemas"]["ContrastResult"][];
+            /** Tasks */
+            tasks: {
+                [key: string]: number;
+            };
         };
         /**
          * Problem
@@ -839,6 +976,27 @@ export interface components {
             wer: number | null;
         };
         /**
+         * Tally
+         * @description How one contrast's pairs were answered, on one question: the first arm won, the second won, tie, neither, and
+         *     the first arm's win rate over the pairs with a winner (null until one has one) with its 95% interval.
+         */
+        Tally: {
+            /** First */
+            first: number;
+            /** High */
+            high: number | null;
+            /** Low */
+            low: number | null;
+            /** Neither */
+            neither: number;
+            /** Rate */
+            rate: number | null;
+            /** Second */
+            second: number;
+            /** Tie */
+            tie: number;
+        };
+        /**
          * Task
          * @description A job or task row as an API answers it.
          */
@@ -873,6 +1031,16 @@ export interface components {
              * @enum {string}
              */
             state: "queued" | "running" | "done" | "failed" | "cancelled";
+        };
+        /**
+         * Turn
+         * @description One message of the conversation before a task's reply: `who` is `me` (the person) or `them`.
+         */
+        Turn: {
+            /** Text */
+            text: string;
+            /** Who */
+            who: string;
         };
         /**
          * UnitOut
@@ -1983,6 +2151,123 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Page_WritingOut_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_writing_pilot_api_writing_pilot_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PilotSummary"];
+                };
+            };
+        };
+    };
+    get_writing_pilot_pairs_api_writing_pilot_pairs_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PairOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    post_writing_pilot_pair_api_writing_pilot_pairs__pair_id__post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pair_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PairIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PairOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_writing_pilot_pair_api_writing_pilot_pairs__pair_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pair_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PairOut"];
                 };
             };
             /** @description Validation Error */

@@ -74,6 +74,14 @@ export default defineVisualConfig({
         states: {
           overview: [],
           browse: { path: '/writing?tab=browse' },
+          compare: { path: '/writing?tab=compare' },
+          'compare-second': {
+            path: '/writing?tab=compare',
+            setup: async page => {
+              await page.getByRole('button', { name: 'Left' }).click()
+              await page.getByRole('heading', { name: 'Which sounds more like you?' }).waitFor()
+            },
+          },
           checked: {
             path: '/writing?tab=check',
             setup: async page => {

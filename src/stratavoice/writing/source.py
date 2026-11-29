@@ -125,6 +125,37 @@ def timelines(src: Engine, conversations: set[tuple[str, str]]) -> dict[tuple[st
     return out
 
 
+@dataclass(frozen=True)
+class Said:
+    """One chat line with its words (`writing_context`): what the pilot shows as the conversation before a reply."""
+
+    at: datetime.datetime
+    sender: str | None
+    text: str
+    source_id: str
+
+
+def exchanges(src: Engine, conversations: set[tuple[str, str]]) -> dict[tuple[str, str], list[Said]]:
+    """Every line, anyone's, of the given (platform, conversation) pairs with its text, each in time order. Asked of
+    a few dozen conversations at a time (the pilot's tasks and example pool), so it names them one by one."""
+    table = settings.writing_tables()[1]
+    out: dict[tuple[str, str], list[Said]] = {}
+    q = text(
+        f"SELECT at, sender, text, source_id FROM {table} "  # noqa: S608 - a checked identifier
+        "WHERE platform = :platform AND conversation_id = :conversation ORDER BY at, source_id"
+    )
+    try:
+        with src.connect() as c:
+            for platform, conversation in sorted(conversations):
+                rows = c.execute(q, {"platform": platform, "conversation": conversation})
+                out[(platform, conversation)] = [
+                    Said(when(r[0]), None if r[1] is None else str(r[1]), str(r[2] or ""), str(r[3])) for r in rows
+                ]
+    except DBAPIError as e:
+        raise _missing(table, "writing_context", e) from e
+    return out
+
+
 def replied_to(src: Engine, message_ids: Iterable[str]) -> dict[str, str]:
     """The text of each mail named by its Message-ID (the mails the person's replies answer), where it has one."""
     table = settings.writing_tables()[2]

@@ -77,7 +77,7 @@ class Source:
             id=sid,
         )
         if kind == "chat" and timeline:
-            self.theirs("me", when, platform, conversation or "", sid=sid)
+            self.theirs("me", when, platform, conversation or "", sid=sid, body=body)
         return sid
 
     def theirs(
@@ -87,15 +87,17 @@ class Source:
         platform: str = "whatsapp",
         conversation: str = "c1",
         sid: str | None = None,
+        body: str = "x",
     ) -> str:
         """A chat line in a conversation's timeline (someone else's, unless `sid` is one of the person's)."""
         sid = sid or str(next(self.ids))
         self._run(
-            "INSERT INTO messages_all VALUES (:p, 'test', 'a', :c, NULL, :s, :at, 'x', 'chat', 0, :id)",
+            "INSERT INTO messages_all VALUES (:p, 'test', 'a', :c, NULL, :s, :at, :t, 'chat', 0, :id)",
             p=platform,
             c=conversation,
             s=sender,
             at=when.isoformat(),
+            t=body,
             id=sid,
         )
         return sid

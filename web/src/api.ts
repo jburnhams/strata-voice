@@ -32,6 +32,10 @@ export type Writing = Schema<'WritingOut'>
 export type WritingPage = Schema<'Page_WritingOut_'>
 export type WritingSummary = Schema<'WritingSummary'>
 export type MediumCount = Schema<'MediumCount'>
+export type PilotSummary = Schema<'PilotSummary'>
+export type Pair = Schema<'PairOut'>
+export type ContrastResult = Schema<'ContrastResult'>
+export type Tally = Schema<'Tally'>
 /** `GET /api/system`: strata-python's SystemInfo plus this app's own numbers (src/stratavoice/system.py
  *  AppNumbers). Those are extra fields on the shared model, so the schema does not name them. */
 export type SystemStatus = Schema<'SystemInfo'> & { takes: number; seconds: number; recordings_bytes: number }
@@ -52,6 +56,9 @@ export const keys = {
   writing: ['writing'],
   writingPage: ['writing', 'page'],
   writingCheck: ['writing', 'check'],
+  // Under `writing`, so answering a pair refreshes the pilot's counts and its next pairs together.
+  pilot: ['writing', 'pilot'],
+  pilotPairs: ['writing', 'pilot', 'pairs'],
   job: (id: number | string) => ['jobs', String(id)] as const,
 } as const
 
@@ -219,4 +226,39 @@ export function pieces(w: Writing): { text: string; removed: string | null }[] {
   }
   if (at < w.original.length) out.push({ text: w.original.slice(at), removed: null })
   return out
+}
+
+/** The answers to a pilot pair (writing/pilot.py SIDES), each question's the same four, with the key that says it. */
+export const sides = [
+  { value: 'left', label: 'Left', key: '1' },
+  { value: 'right', label: 'Right', key: '2' },
+  { value: 'tie', label: 'As good as each other', key: '3' },
+  { value: 'neither', label: 'Neither', key: '4' },
+] as const
+export type Side = (typeof sides)[number]['value']
+
+/** The pilot's arms (writing/pilot.py ARMS), in words, for the results once every pair is judged. */
+const armNames: Record<string, string> = {
+  A0: 'no examples',
+  A1: 'random examples',
+  A2: 'examples on the same topic',
+  A3: 'examples from the same situation',
+  A4: 'a long run of your writing',
+  R: 'your real reply',
+}
+
+/** An arm in words. */
+export const armName = (arm: string) => armNames[arm] ?? arm
+
+/** A contrast as the results name it: "Same situation v random examples". */
+export const contrastName = (r: { first: string; second: string }) => {
+  const first = armName(r.first)
+  return `${first.charAt(0).toUpperCase()}${first.slice(1)} v ${armName(r.second)}`
+}
+
+/** A tally's win rate for the first arm, with its interval: "80% (52% to 100%)", or "No winner yet". */
+export function winRate(t: Tally): string {
+  if (t.rate === null || t.low === null || t.high === null) return 'No winner yet'
+  const pc = format.percent.format
+  return `${pc(t.rate)} (${pc(t.low)} to ${pc(t.high)})`
 }

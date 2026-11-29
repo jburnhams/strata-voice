@@ -24,6 +24,7 @@ uv run strata-voice ingest talk.m4a       # bring in a recording: level, transcr
 uv run strata-voice writing build         # the written corpus from strata-takeout's views: clean, join, split
 uv run strata-voice writing corpus        # what it holds, by medium and split
 uv run strata-voice writing export -o writing.jsonl   # the pieces as JSON lines, copies and short replies left out
+uv run strata-voice writing pilot draw               # step 2: reply tasks from dev, then `draft`, `judge`, `results`
 ```
 
 **Install espeak-ng** (`apt install espeak-ng`, `brew install espeak-ng`, or the MSI from [its releases](https://github.com/espeak-ng/espeak-ng/releases) on Windows). It turns each prompt into British (RP) phonemes for the coverage ranker. Without it the studio still records, but sounds are not counted; `uv run strata-voice set espeak /path/to/espeak-ng` names it when it is not on the PATH, and `doctor` says whether it was found. CI installs it on every runner.

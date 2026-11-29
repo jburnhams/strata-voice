@@ -6,7 +6,8 @@
 // says how much there is and what is sealed. Then three tabs, in the order a person asks (in the URL, so a reload keeps
 // one): what it holds and a way to build it again; the pieces themselves, filtered, with what cleaning took out struck
 // through; and the cleaning sample, checked from the keyboard, because the cleaning is only trusted once a person
-// has read enough of it (each mark can be undone for a few seconds, then is sent).
+// has read enough of it (each mark can be undone for a few seconds, then is sent). A fourth tab, Compare
+// (WritingCompare.tsx), is step 2's blind pairs.
 import { useQueryClient } from '@tanstack/react-query'
 import {
   AsyncButton,
@@ -52,6 +53,7 @@ import {
   type Writing,
   type WritingSummary,
 } from '../api'
+import { Compare } from './WritingCompare'
 
 /** Pieces per page. */
 export const PAGE_SIZE = 30
@@ -60,6 +62,7 @@ const tabs = [
   { value: 'overview', label: 'Overview' },
   { value: 'browse', label: 'Browse' },
   { value: 'check', label: 'Check cleaning' },
+  { value: 'compare', label: 'Compare' },
 ]
 
 const running = (t: Task | null) => t !== null && (t.state === 'queued' || t.state === 'running')
@@ -114,7 +117,17 @@ export function WritingScreen() {
             <Build summary={s} />
           ) : (
             <Tabs param="tab" items={tabs} label="My writing">
-              {tab => (tab === 'browse' ? <Browse summary={s} /> : tab === 'check' ? <Check summary={s} /> : <Overview summary={s} />)}
+              {tab =>
+                tab === 'browse' ? (
+                  <Browse summary={s} />
+                ) : tab === 'check' ? (
+                  <Check summary={s} />
+                ) : tab === 'compare' ? (
+                  <Compare />
+                ) : (
+                  <Overview summary={s} />
+                )
+              }
             </Tabs>
           )
         }
