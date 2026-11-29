@@ -187,15 +187,18 @@ def _utc(t: datetime.datetime) -> datetime.datetime:
     return t.replace(tzinfo=datetime.UTC) if t.tzinfo is None else t.astimezone(datetime.UTC)
 
 
-def _runs(mine: list[Written], lines: list[Line]) -> list[list[Written]]:
+def _runs(mine: list[Written], lines: list[Line], own: frozenset[str] = frozenset()) -> list[list[Written]]:
     """The person's lines of one conversation as runs to join: consecutive in the timeline (nobody else's line
-    between) and no more than `JOIN_GAP` apart. A line of theirs missing from the timeline stands alone."""
+    between) and no more than `JOIN_GAP` apart. A line of theirs missing from the timeline stands alone. A line of
+    theirs with no words (a photo, a sticker: sent by one of `own`) is not someone else speaking, so it breaks nothing."""
     by_id = {w.source_id: w for w in mine}
     runs: list[list[Written]] = []
     run: list[Written] = []
     seen: set[str] = set()
     for line in lines:
         w = by_id.get(line.source_id)
+        if w is None and line.sender in own:
+            continue
         if w is None or line.source_id in seen:
             if run:
                 runs.append(run)
@@ -217,14 +220,21 @@ def _chats(src: Engine, rows: list[Written]) -> Iterator[Entry]:
     for w in rows:
         by_conv[(w.platform, w.conversation_id or f"row:{w.source_id}")].append(w)
     timelines = sources.timelines(src, set(by_conv))
+    # Who the person is in each platform's timelines: the senders of their own lines ("me", their name). Their lines
+    # with no words (photos, stickers, deleted messages) are in the timeline but not in what they wrote, and counted
+    # as another person they made a chat with one person a group (measured: 183 of 302 WhatsApp chats).
+    ids = {w.source_id for w in rows}
+    own: dict[str, set[str]] = defaultdict(set)
+    for (platform, _), lines in timelines.items():
+        own[platform].update(line.sender for line in lines if line.source_id in ids and line.sender is not None)
     for (platform, conv), mine in by_conv.items():
         lines = timelines.get((platform, conv), [])
-        ids = {w.source_id for w in mine}
-        others = {line.sender for line in lines if line.source_id not in ids and line.sender is not None}
+        me = frozenset(own[platform])
+        others = {line.sender for line in lines if line.sender is not None and line.sender not in me}
         medium = "chat-group" if len(others) > 1 else "chat-direct"
         previous: datetime.datetime | None = None
         session = ""
-        for run in _runs(mine, lines):
+        for run in _runs(mine, lines, me):
             if previous is None or run[0].at - previous > split.SESSION_GAP:
                 session = run[0].source_id
             previous = run[-1].at

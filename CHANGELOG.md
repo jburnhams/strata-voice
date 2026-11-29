@@ -4,6 +4,11 @@ Newest first, grouped by day. One entry per change, in the same commit or PR as 
 
 ## 2026-11-29
 
+**strata-voice: a chat with one person was filed as a group (branch `claude/project-thread-l0qkez`)**
+Measured on the live corpus while looking at the new sources Jonathan added: 72,827 of his WhatsApp lines are in chats with one person, but only 335 were in `chat-direct`. His own lines with no words (photos, stickers, deleted messages) are in the context view as his ("me") but not in `my_writing`, so they were counted as a second person (183 of 302 one-to-one WhatsApp chats), and they broke runs of his lines as if someone else had spoken.
+- `src/stratavoice/writing/corpus.py`: `_chats` learns who the person is in each platform's timelines (the senders of their own lines) and leaves those senders out of the people counted; `_runs` steps over their wordless lines instead of ending a run. The frozen split rule is unchanged, but its held-out correspondents were drawn while most one-to-one WhatsApp chats were filed as groups, so few of them could be chosen: redrawing it (`writing_splits` emptied before the next build) is Jonathan's call, since nothing has been tested against it yet.
+- `tests/unit/test_writing_corpus.py`: a photo of the person's in a chat with one person.
+
 **strata-voice: flag mail a program sent from the person's address (branch `claude/project-thread-l0qkez`)**
 Jonathan, checking work mail: version-control commit mails ("CIR: r91379 - in ...") were in as his writing. All of them are from his own address, so the sender cannot tell them apart; their subject and body template can. About 780 pieces, nearly all work mail.
 - `src/stratavoice/writing/clean.py`: `automated(subject, text)`: a commit mail (subject "CIR: r<n> - ", or a body with "New Revision: <n>" then "Log:"), a code-review reminder (either template), an Outlook sync log (subject "Synchronization Log:"), a Drive share notice (by how it opens) or a Picasa album invitation (by subject), an out-of-office or automatic reply, a calendar reply ("Accepted:", "Declined:"...). An invitation the person sent stays, as its description is theirs. Measured on the live corpus: 286 commit mails and 319 reminders flagged, every sync log; the commit mails it misses are empty auto-replies, already trivial.
