@@ -48,8 +48,8 @@ LEAD_IN_SENDER = re.compile(
 LEAD_IN_START = re.compile(r"\s*(\d{1,4}[/.\-]\d|(On|Am|Le|El|Il)\b)")  # how a wrapped lead-in starts
 ORIGINAL = re.compile(r"\s*-{2,}\s*Original Message\s*-{2,}\s*", re.I)
 FORWARDED = re.compile(r"\s*(-{3,}\s*Forwarded message\s*-{3,}|Begin forwarded message:)\s*", re.I)
-HEADER_FROM = re.compile(r"\s*\*?From:\*?\s", re.I)
-HEADER_NEXT = re.compile(r"\s*\*?(Sent|Date|To|Subject|Cc):\*?\s", re.I)
+HEADER_FROM = re.compile(r"\s*\*?From\*?:\*?\s", re.I)  # "From:", "*From:*" and "*From*:"
+HEADER_NEXT = re.compile(r"\s*\*?(Sent|Date|To|Subject|Cc)\*?:\*?\s", re.I)
 QUOTED = re.compile(r"\s*>")
 SIG_DASH = re.compile(r"-- ?")
 CLIENT_LINE = re.compile(
@@ -92,13 +92,15 @@ def _header(ls: list[tuple[int, str]], i: int) -> bool:
 
 
 def _attribution(ls: list[tuple[int, str]], i: int) -> int:
-    """How many lines the attribution starting at `i` takes ("On ... wrote:" may be wrapped onto a second line), or
+    """How many lines the attribution starting at `i` takes ("On ... wrote:" may be wrapped onto a second or third line), or
     0 when it is not one."""
     line = ls[i][1]
     if ATTRIBUTION.fullmatch(line):
         return 1
-    if line.lstrip().startswith("On ") and i + 1 < len(ls) and ATTRIBUTION.fullmatch(f"{line} {ls[i + 1][1].strip()}"):
-        return 2
+    if line.lstrip().startswith("On "):
+        for n in (2, 3):  # "On <date>, Sam" | "<sam@x>" | "wrote:" was wrapped over three
+            if i + n <= len(ls) and ATTRIBUTION.fullmatch(" ".join(ls[k][1].strip() for k in range(i, i + n))):
+                return n
     return 0
 
 

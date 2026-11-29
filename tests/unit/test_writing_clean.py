@@ -50,6 +50,11 @@ def test_a_line_ending_in_a_colon_stays_without_a_sender_or_a_quote() -> None:
     cut("Dates 3/4 or 5/4:\nboth fine", "Dates 3/4 or 5/4:\nboth fine")
 
 
+def test_an_attribution_wrapped_onto_three_lines_and_a_starred_outlook_header() -> None:
+    cut("Yes.\nOn Tue, 3 Mar 2020 at 10:00, Sam Smith\n<sam@example>\nwrote:\n> Friday?\n", "Yes.", "quote")
+    cut("Agreed\n*From*: Sam\n*To*: 'Me' <me@example>;\n<you@example>\n*Subject*: plan\nold", "Agreed", "quote")
+
+
 def test_an_attribution_without_quote_marks_takes_the_rest() -> None:
     # An HTML mail flattened to text: the quoted message follows with no `>`.
     text = "Will do.\n\nOn Mon, Jan 6, 2020 at 9:12 AM Sam wrote:\nPlease send the file.\nThanks"
