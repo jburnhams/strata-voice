@@ -54,6 +54,7 @@ FORWARDED = re.compile(r"\s*(-{3,}\s*Forwarded message\s*-{3,}|Begin forwarded m
 HEADER_FROM = re.compile(r"\s*\*?From\*?:\*?\s", re.I)  # "From:", "*From:*" and "*From*:"
 HEADER_NEXT = re.compile(r"\s*\*?(Sent|Date|To|Subject|Cc)\*?:\*?\s", re.I)
 QUOTED = re.compile(r"\s*>")
+RULE = re.compile(r"\s*([_\-=*~]\s*){4,}")  # the line Outlook and others draw above a quoted header ("_____")
 SIG_DASH = re.compile(r"-- ?")
 CLIENT_LINE = re.compile(
     r"\s*(Sent from my [\w\- ]{1,40}|Sent from (Mail|Outlook|Yahoo Mail) for [\w ]{1,20}|Get Outlook for [\w ]{1,20}"
@@ -125,6 +126,15 @@ def _lead_in(ls: list[tuple[int, str]], i: int) -> int:
     # or "12-1 on Monday" or holds an address: measured on the real mail, each of those was theirs.
     wrapped = second and LEAD_IN_START.match(first) and (second.startswith("<") or first.endswith(("<", ",")))
     return 2 if wrapped and _is_lead_in(f"{first} {second}") else 0
+
+
+def _rule_above(ls: list[tuple[int, str]], i: int) -> int:
+    """The line a quote starting at `i` really starts on: a rule drawn above it ("_____", blank lines between) goes
+    with it, since the person did not draw it to end their reply."""
+    j = i - 1
+    while j >= 0 and not ls[j][1].strip():
+        j -= 1
+    return j if j >= 0 and RULE.fullmatch(ls[j][1]) else i
 
 
 def _merge(spans: list[Span]) -> list[Span]:
@@ -218,7 +228,7 @@ def clean_email(
                 j += 1
             if j < len(ls) and QUOTED.match(ls[j][1]):
                 e = _block_end(ls, j)
-                spans.append((QUOTE, ls[i][0], ls[e][0] if e < len(ls) else len(text)))
+                spans.append((QUOTE, ls[_rule_above(ls, i)][0], ls[e][0] if e < len(ls) else len(text)))
                 i = e
                 continue
         n = _attribution(ls, i)
@@ -228,14 +238,14 @@ def clean_email(
                 j += 1
             if j < len(ls) and QUOTED.match(ls[j][1]):
                 e = _block_end(ls, j)  # an inline reply: the quote ends, the person's words go on
-                spans.append((QUOTE, ls[i][0], ls[e][0] if e < len(ls) else len(text)))
+                spans.append((QUOTE, ls[_rule_above(ls, i)][0], ls[e][0] if e < len(ls) else len(text)))
                 i = e
                 continue
             cut = (i, QUOTE)  # a quote without `>` (a mail client's HTML flattened): the rest is it
             break
         if QUOTED.match(line):
             e = _block_end(ls, i)
-            spans.append((QUOTE, ls[i][0], ls[e][0] if e < len(ls) else len(text)))
+            spans.append((QUOTE, ls[_rule_above(ls, i)][0], ls[e][0] if e < len(ls) else len(text)))
             i = e
             continue
         if SIG_DASH.fullmatch(line):
@@ -243,7 +253,7 @@ def clean_email(
             break
         i += 1
     if cut is not None:
-        spans.append((cut[1], ls[cut[0]][0], len(text)))
+        spans.append((cut[1], ls[cut[0] if cut[1] == SIGNATURE else _rule_above(ls, cut[0])][0], len(text)))
     kept = _trailing(text, spans)
     while kept and CLIENT_LINE.fullmatch(kept[-1][2]):
         spans.append((CLIENT, kept[-1][0], kept[-1][1]))
