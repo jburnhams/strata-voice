@@ -4,6 +4,11 @@ Newest first, grouped by day. One entry per change, in the same commit or PR as 
 
 ## 2026-11-29
 
+**strata-voice: the rule drawn above a quoted header goes with it (branch `claude/project-thread-l0qkez`)**
+Jonathan, checking work mail: Outlook's "_____" line above "From: / Sent:" was left at the end of the reply.
+- `src/stratavoice/writing/clean.py`: `RULE` and `_rule_above`: a line of four or more `_`, `-`, `=`, `*` or `~` just above a quote or a forward (blank lines between) is taken out with it: on the real mail 1,790 cleaned emails (1,770 of them work mail) ended with one. A rule with nothing quoted under it stays.
+- `tests/unit/test_writing_clean.py`: the Outlook mail, a rule above `>` lines and a forward, and a rule of the person's own.
+
 **strata-voice: a Gmail lead-in that lost its colon (branch `claude/project-thread-l0qkez`)**
 Jonathan, checking the sample again after #14: "2009/8/24 <name> <address>" above a quote, with no colon (an HTML mail flattened to text), was left in.
 - `src/stratavoice/writing/clean.py`: `LEAD_IN_BARE`: a line of a date, a name and an address in angle brackets and nothing after it is a lead-in too, when a `>` block follows.

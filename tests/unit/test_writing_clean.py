@@ -77,6 +77,18 @@ def test_outlook_headers_and_original_message_take_the_rest() -> None:
     cut("From: the top of the page\nit says no", "From: the top of the page\nit says no")
 
 
+def test_a_rule_drawn_above_a_quote_goes_with_it() -> None:
+    cut(
+        "No certificate yet.\n\n _____ \n\nFrom: Sam\nSent: 06 July 2010 11:32\nTo: Me\nold",
+        "No certificate yet.",
+        "quote",
+    )
+    cut("ok\n__________\n> earlier\nyes", "ok\nyes", "quote")
+    cut("see below\n----------\nBegin forwarded message:\nstuff", "see below", "forward")
+    # A rule of the person's own, with no quote under it, stays.
+    cut("Agenda\n_____\n1. numbers", "Agenda\n_____\n1. numbers")
+
+
 def test_a_forwarded_message_is_not_theirs() -> None:
     cut("FYI\n\n---------- Forwarded message ---------\nFrom: x\nbody", "FYI", "forward")
     cut("see below\nBegin forwarded message:\n\nstuff", "see below", "forward")
