@@ -1,7 +1,8 @@
 """Taking out of a mail what the person did not write, and nothing else.
 
 A mail body as exported holds the reply and, below or between its lines, other people's words: the quoted message
-(`> ` lines, or everything after "On <date>, <name> wrote:" or an Outlook "From: / Sent:" header), a forwarded
+(`> ` lines with the line that introduces them, such as "On <date>, <name> wrote:" or "2009/1/27 <name> <address>:",
+or everything after an attribution or an Outlook "From: / Sent:" header), a forwarded
 message, the person's signature (contact details pasted the same way every time) and a mail client's footer ("Sent
 from my iPhone"). Quotes in what a model learns from leak third parties' words and make a draft look like the person
 because it copies the person's correspondents (voice-research written.md W-D9), so they go; the rest of the text is
@@ -42,6 +43,11 @@ FORWARDED = re.compile(r"\s*(-{3,}\s*Forwarded message\s*-{3,}|Begin forwarded m
 HEADER_FROM = re.compile(r"\s*\*?From:\*?\s", re.I)
 HEADER_NEXT = re.compile(r"\s*\*?(Sent|Date|To|Subject|Cc):\*?\s", re.I)
 QUOTED = re.compile(r"\s*>")
+# The line that introduces a `>` block in clients that do not say "wrote": "2009/1/27 Sam Smith <sam@example.org>:" (old
+# Gmail), "Sam Smith <sam@example.org>:", "12/03/2010 Sam:". It ends with a colon and holds a date or an address.
+LEAD_IN = re.compile(
+    r"\s*(?=.{0,300}:\s*$)(?=.*(\d{4}[/-]\d{1,2}[/-]\d{1,2}|\d{1,2}[/.-]\d{1,2}[/.-]\d{2,4}|<[^<>\s]+@[^<>\s]+>)).*"
+)
 SIG_DASH = re.compile(r"-- ?")
 CLIENT_LINE = re.compile(
     r"\s*(Sent from my [\w\- ]{1,40}|Sent from (Mail|Outlook|Yahoo Mail) for [\w ]{1,20}|Get Outlook for [\w ]{1,20}"
@@ -80,6 +86,21 @@ def _header(ls: list[tuple[int, str]], i: int) -> bool:
     return bool(HEADER_FROM.match(ls[i][1])) and any(
         HEADER_NEXT.match(ls[j][1]) for j in range(i + 1, min(len(ls), i + 4))
     )
+
+
+def _lead_in(ls: list[tuple[int, str]], i: int) -> int:
+    """The first line of the lead-in ("2009/1/27 Sam <sam@example.org>:", `LEAD_IN`) just above the `>` block that
+    starts at `i` (blank lines between them allowed; the lead-in may be wrapped onto two lines), or `i` when there is none."""
+    j = i - 1
+    while j >= 0 and not ls[j][1].strip():
+        j -= 1
+    if j < 0 or QUOTED.match(ls[j][1]):
+        return i
+    if LEAD_IN.fullmatch(ls[j][1]):
+        return j
+    if j > 0 and ls[j - 1][1].strip() and LEAD_IN.fullmatch(f"{ls[j - 1][1].rstrip()} {ls[j][1].strip()}"):
+        return j - 1
+    return i
 
 
 def _attribution(ls: list[tuple[int, str]], i: int) -> int:
@@ -191,7 +212,7 @@ def clean_email(
             break
         if QUOTED.match(line):
             e = _block_end(ls, i)
-            spans.append((QUOTE, ls[i][0], ls[e][0] if e < len(ls) else len(text)))
+            spans.append((QUOTE, ls[_lead_in(ls, i)][0], ls[e][0] if e < len(ls) else len(text)))
             i = e
             continue
         if SIG_DASH.fullmatch(line):

@@ -167,3 +167,22 @@ def test_rejoin_off_keeps_every_break() -> None:
     got, spans = clean.clean_email(WRAPPED, rejoin=False)
     assert got == WRAPPED
     assert spans == []
+
+
+@pytest.mark.parametrize(
+    "lead",
+    [
+        "2009/1/27 Sam Smith <sam@example.org>:",  # old Gmail
+        "Sam Smith <sam@example.org>:",
+        "12/03/2010 Sam:",
+        "2009/1/27 Sam Smith <\nsam@example.org>:",  # wrapped onto two lines
+    ],
+)
+def test_the_line_that_introduces_a_quote_goes_with_it(lead: str) -> None:
+    text = f"I assume they reset the password for us?\n\n{lead}\n> I've got the new password now.\n> Sam\n"
+    cut(text, "I assume they reset the password for us?", "quote")
+
+
+def test_a_colon_line_of_the_persons_own_stays_above_a_quote() -> None:
+    text = "Answers below:\n> what time?\n8pm\n"
+    cut(text, "Answers below:\n8pm", "quote")
