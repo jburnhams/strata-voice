@@ -4,6 +4,11 @@ Newest first, grouped by day. One entry per change, in the same commit or PR as 
 
 ## 2026-11-29
 
+**strata-voice: a pilot brief cut off before any text no longer stops the draw (branch `claude/project-thread-l0qkez`)**
+The first real draw stopped after 8 tasks: 2 of 10 briefs came back "empty response (finish max_tokens)", because the writer's thinking counts against `max_tokens` and 400 left nothing for the answer.
+- `src/stratavoice/writing/pilot.py`: the output budgets go up (`BRIEF_TOKENS` 4000 at effort low, `MAX_TOKENS` 1200 to 8000 for drafts, `JUDGE_TOKENS` 600 to 4000); a model that runs out of output raises `Truncated` (a `PilotFailed`), which a brief counts as a refused try, so the draw moves on to the next reply; any other failure still stops it, named.
+- `tests/unit/test_writing_pilot.py`: a draw whose briefs are cut off refuses that reply and goes on, sends the new budget, and still stops on another failure.
+
 **strata-voice: the Compare tab, where the pilot's pairs are judged blind (branch `claude/project-thread-l0qkez`)**
 The screen for step 2: 150 pairs to answer in a few sittings, so it is worked from the keyboard like the cleaning check.
 - `web/src/screens/WritingCompare.tsx` (**new**): the pilot's progress (`Meter`), each pair's conversation and its two replies left and right, the two questions in turn on keys 1 to 4 with a way back to the first, the answers through `useUndoable`; the results by contrast (`DataTable`) and the model judge's agreement, only once every pair is answered.
