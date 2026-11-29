@@ -4,6 +4,11 @@ Newest first, grouped by day. One entry per change, in the same commit or PR as 
 
 ## 2026-11-29
 
+**strata-voice: the pilot's drafts and verdicts go to strata-models in one call (branch `claude/project-thread-l0qkez`)**
+Drafting one call at a time took about 2 minutes a draft through Claude's batch API, so 150 drafts would have taken 5 hours; Jonathan chose to send them together.
+- `src/stratavoice/writing/pilot.py`: `draft` chooses every task's examples first (one embeddings call), then queues every missing draft in one `submit_many` call and saves each as it comes back; `judge` does the same with every pair and order. `_each` waits up to `BATCH_WAIT` (24 hours, a batch's limit) per item with no transaction open; an item that fails is named and left for the next run, which does only those, instead of stopping the rest. A wait goes on through a restart of strata-models (up to `RESTART_WAIT`, 10 minutes), since its queued jobs survive one: two restarts cut the first real draft short.
+- `tests/unit/test_writing_pilot.py`: every arm is queued before any is answered, a failed draft or verdict is the only one done again, a batch that never comes back and a service that is down or refuses the work are named, and a draft waited on through a restart is kept.
+
 **strata-voice: a pilot brief cut off before any text no longer stops the draw (branch `claude/project-thread-l0qkez`)**
 The first real draw stopped after 8 tasks: 2 of 10 briefs came back "empty response (finish max_tokens)", because the writer's thinking counts against `max_tokens` and 400 left nothing for the answer.
 - `src/stratavoice/writing/pilot.py`: the output budgets go up (`BRIEF_TOKENS` 4000 at effort low, `MAX_TOKENS` 1200 to 8000 for drafts, `JUDGE_TOKENS` 600 to 4000); a model that runs out of output raises `Truncated` (a `PilotFailed`), which a brief counts as a refused try, so the draw moves on to the next reply; any other failure still stops it, named.

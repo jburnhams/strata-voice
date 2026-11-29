@@ -10,7 +10,7 @@ from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 from strata_python.clients import models as sm
 from strata_python.testing import FakeModels
@@ -264,6 +264,100 @@ def test_a_brief_cut_off_before_any_text_is_a_refused_try_and_the_draw_goes_on(
         pilot.draw(db_session, writing_source.engine)
 
 
+def test_drafts_and_verdicts_are_sent_together_and_a_failed_one_is_left_for_the_next_run(
+    db_session: Session, writing_source: Source, served: FakeModels, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(pilot, "PER_MEDIUM", 1)
+    monkeypatch.setattr(pilot, "MEDIUMS", ("chat-direct",))
+    tasks_ready(db_session, writing_source, per_medium=1)
+    pilot.draw(db_session, writing_source.engine)
+    drafted = served.results["write"]
+    queued_at_first_answer: list[int] = []
+
+    def watched(params: dict[str, Any]) -> Any:
+        queued_at_first_answer.append(sum(j["role"] == "write" for j in served.jobs))
+        return drafted(params) if callable(drafted) else drafted
+
+    served.results["write"] = watched
+    briefs = sum(j["role"] == "write" for j in served.jobs)
+    served.fail("overloaded", role="write")
+    with pytest.raises(pilot.PilotFailed, match=r"1 of 5 drafts were not written: task \d+'s arm A0: overloaded"):
+        pilot.draft(db_session, writing_source.engine)
+    assert queued_at_first_answer[0] == briefs + len(pilot.ARMS)  # every arm was queued before any was answered
+    assert db_session.scalar(select(func.count()).select_from(WritingDraft)) == len(pilot.ARMS)  # R and 4 arms
+    assert pilot.draft(db_session, writing_source.engine).drafts == 1  # only the failed one again
+    served.fail("overloaded", role="judge-text")
+    with pytest.raises(pilot.PilotFailed, match=r"1 of 10 verdicts were not given: pair \d+: overloaded"):
+        pilot.judge(db_session)
+    assert pilot.judge(db_session).verdicts == 1
+
+
+def test_a_batch_that_never_comes_back_names_each_item(
+    db_session: Session, writing_source: Source, served: FakeModels, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(pilot, "PER_MEDIUM", 1)
+    monkeypatch.setattr(pilot, "MEDIUMS", ("chat-direct",))
+    tasks_ready(db_session, writing_source, per_medium=1)
+    pilot.draw(db_session, writing_source.engine)
+
+    waited = sm.wait
+
+    def slow(job_id: int, timeout: float | None = None) -> sm.Json:
+        if timeout == pilot.BATCH_WAIT:  # a batch's wait, not the embeddings'
+            raise TimeoutError
+        return waited(job_id, timeout)
+
+    monkeypatch.setattr(sm, "wait", slow)  # the clock is the true external here
+    with pytest.raises(pilot.PilotFailed, match=r"5 of 5 drafts were not written: .*took too long"):
+        pilot.draft(db_session, writing_source.engine)
+
+
+def test_a_batch_strata_models_cannot_take_names_the_step(
+    db_session: Session, writing_source: Source, served: FakeModels, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(pilot, "PER_MEDIUM", 1)
+    monkeypatch.setattr(pilot, "MEDIUMS", ("chat-direct",))
+    tasks_ready(db_session, writing_source, per_medium=1)
+    pilot.draw(db_session, writing_source.engine)
+    pilot.draft(db_session, writing_source.engine)
+    served.down = True
+    with pytest.raises(sm.Unavailable, match="the pairs were not judged: start it"):
+        pilot.judge(db_session)
+    served.down = False
+    del served.results["judge-text"]
+    with pytest.raises(pilot.PilotFailed, match="refused the work, so the pairs were not judged"):
+        pilot.judge(db_session)
+
+
+def test_a_batch_is_waited_on_through_a_restart_of_strata_models(
+    db_session: Session, writing_source: Source, served: FakeModels, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(pilot, "PER_MEDIUM", 1)
+    monkeypatch.setattr(pilot, "MEDIUMS", ("chat-direct",))
+    tasks_ready(db_session, writing_source, per_medium=1)
+    pilot.draw(db_session, writing_source.engine)
+    drafted = served.results["write"]
+    restarts: list[float] = []
+
+    def restarting(params: dict[str, Any]) -> Any:
+        if not restarts:
+            served.down = True  # stopped just as the first draft came back
+        return drafted(params) if callable(drafted) else drafted
+
+    def back_up(seconds: float) -> None:  # the clock is the true external here
+        restarts.append(seconds)
+        served.down = False
+
+    served.results["write"] = restarting
+    monkeypatch.setattr(pilot.time, "sleep", back_up)
+    assert pilot.draft(db_session, writing_source.engine).drafts == len(pilot.ARMS)
+    assert restarts == [pilot.RESTART_POLL]
+    monkeypatch.setattr(pilot, "RESTART_WAIT", 0)  # down for good: said, not waited on forever
+    served.down = True
+    with pytest.raises(sm.Unavailable):
+        pilot._through_restarts(lambda: sm.request("GET", "/api/jobs/1"))  # pyright: ignore[reportPrivateUsage]
+
+
 def test_a_failed_or_empty_answer_names_the_step(
     db_session: Session, writing_source: Source, served: FakeModels, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -493,6 +587,7 @@ def test_rows_marked_wrong_in_the_cleaning_check_are_never_used(
     monkeypatch.setattr(pilot, "MEDIUMS", ("chat-direct",))
     for verdict in ("not-mine", "quote", "signature", "other"):
         answered(writing_source, row(db_session, "chat-direct", "dev", checked_as=verdict))
+    row(db_session, "chat-direct", "dev", day=3)  # clean but answering nothing we have: never a task
     assert pilot.draw(db_session, writing_source.engine).added == {"chat-direct": 0}
     clean = answered(writing_source, row(db_session, "chat-direct", "dev", checked_as="clean"))
     assert pilot.draw(db_session, writing_source.engine).added == {"chat-direct": 1}
