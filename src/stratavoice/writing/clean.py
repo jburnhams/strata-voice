@@ -293,15 +293,22 @@ def learn_signatures(texts: Iterable[str]) -> frozenset[tuple[str, ...]]:
 
 # Mail a program sent from the person's address (measured on the real mail, 2026-11-29): version-control commit
 # mails (a fixed template; only the log line is theirs, and a commit message is not how they write to people),
-# code-review reminders, Outlook's own sync logs, out-of-office and calendar replies. None says how they write to a
+# code-review reminders, Outlook's own sync logs (by subject), Drive and Picasa share notices, out-of-office and calendar
+# replies. An invitation the person sent stays: its description is theirs. None says how they write to a
 # person, so they are flagged `automated`: kept for counts, left out of the sample, tasks and the export.
 COMMIT_MAIL = re.compile(r"^New Revision: \d+\s*$.*^Log:\s*$", re.M | re.S)
 COMMIT_SUBJECT = re.compile(r"\s*CIR: r\d+ - ")
-CODE_REVIEW = re.compile(r"you have made changes in .{1,300}? that need a completed code review", re.I | re.S)
-SYNC_LOG = re.compile(r"\s*Synchronization Log:", re.I)
+CODE_REVIEW = re.compile(
+    r"you have made changes in .{1,300}? that need a completed code review|Please complete code reviews for the "
+    r"following commits",
+    re.I | re.S,
+)
+SHARED = re.compile(
+    r"I've shared an? (document|file|folder|album)\b.{0,40}? with you|invitation to view .{0,60}album", re.I
+)
 AUTO_SUBJECT = re.compile(
-    r"\s*(Out of (the )?Office\b|Automatic reply:|Auto(matic)?[- ]?reply\b|(Accepted|Declined|Tentative|"
-    r"Tentatively Accepted|Updated Invitation|Invitation):)",
+    r"\s*(Out of (the )?Office\b|Automatic reply:|Auto(matic)?[- ]?reply\b|Synchronization Log:"
+    r"|(Accepted|Declined|Tentative|Tentatively Accepted):)",
     re.I,
 )
 
@@ -314,7 +321,7 @@ def automated(subject: str | None, text: str) -> bool:
         or AUTO_SUBJECT.match(subject)
         or COMMIT_MAIL.search(text)
         or CODE_REVIEW.search(text)
-        or SYNC_LOG.match(text)
+        or SHARED.search(text)
     )
 
 
