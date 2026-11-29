@@ -55,7 +55,10 @@ SAMPLE_SIZE = 50
 VERDICTS = ("clean", "quote", "signature", "not-mine", "other")
 
 EMAIL, CHAT, POST, COMMENT, PROMPT = "email", "chat", "post", "comment", "prompt"
-MEDIUMS = ("email-personal", "email-work", "chat-direct", "chat-group", "social", "prompt")
+MEDIUMS = ("email-personal", "email-work", "chat-direct", "chat-group", "social", "forum", "prompt")
+FORUMS = frozenset(
+    {"reddit"}
+)  # platforms of public threads with strangers, a register of their own, not friends' feeds
 
 
 class Removed(ApiModel):
@@ -287,17 +290,28 @@ def _emails(src: Engine, rows: list[Written]) -> tuple[list[Entry], int]:
 
 
 def _others(rows: list[Written]) -> Iterator[Entry]:
-    """Posts, comments and prompts to an assistant: each one as it is, a group of its own."""
+    """Posts, comments and prompts to an assistant: each one as it is, with the lines it quotes taken out of a post
+    or comment. A forum's comments in one thread are one group, so a thread never lands on both sides of the split;
+    anything else is a group of its own."""
     for w in rows:
+        if w.kind == PROMPT:
+            kept, spans = w.text, []
+        else:
+            kept, spans = clean.clean_post(w.text)
+        forum = w.platform in FORUMS and w.kind != PROMPT
         yield Entry(
             platform=w.platform,
             source=w.source,
             kind=w.kind,
-            medium=PROMPT if w.kind == PROMPT else "social",
+            medium=PROMPT if w.kind == PROMPT else "forum" if forum else "social",
             work=w.work,
             parts=[w],
-            text=w.text,
-            group=_hash(w.platform, w.kind, w.source_id),
+            text=kept,
+            original=w.text if spans else None,
+            removed=spans,
+            group=_hash(w.platform, "thread", w.conversation_id)
+            if forum and w.conversation_id
+            else _hash(w.platform, w.kind, w.source_id),
         )
 
 
