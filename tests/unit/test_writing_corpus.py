@@ -298,6 +298,21 @@ def test_export_leaves_out_copies_and_trivial_rows(db_session: Session, writing_
     assert [json.loads(line)["text"] for line in corpus.export(db_session, include_trivial=True)] == ["hi", LONG]
 
 
+def test_mail_a_program_sent_is_flagged_and_left_out_of_the_export(db_session: Session, writing_source: Source) -> None:
+    s = writing_source
+    commit = (
+        "Author: ada\nDate: 2011-09-12\nNew Revision: 91379\n\nModified:\n a/b.xml\nLog:\nmore checks on the layout"
+    )
+    s.mine(commit, at(0), platform="email", kind="email", subject="CIR: r91379 - in web/trunk", work=True)
+    s.mine(LONG, at(0, days=1), platform="email", kind="email", subject="Plans")
+    build(db_session, s)
+    first, second = rows(db_session)
+    assert first.flags == "automated"
+    assert first.sample is None
+    assert second.flags == ""
+    assert [json.loads(line)["text"] for line in corpus.export(db_session)] == [LONG]
+
+
 def test_run_build_reads_another_database_and_closes_it(db_engine: Any, writing_source: Source) -> None:
     writing_source.mine(LONG, at(0))
     assert corpus.run_build(db_engine).rows == 1

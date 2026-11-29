@@ -265,6 +265,8 @@ def _emails(src: Engine, rows: list[Written]) -> tuple[list[Entry], int]:
             recipients=len(addresses) or None,
             group=_hash(EMAIL, w.conversation_id) if w.conversation_id else _hash(EMAIL, "row", w.source_id),
         )
+        if clean.automated(w.subject, w.text):
+            e.flags.append("automated")
         parent = replied.get(w.in_reply_to or "")
         if parent and clean.leaks(kept, parent):
             e.flags.append("leak")
@@ -614,12 +616,12 @@ def summary(db: Session, queue: Queue | None = None) -> WritingSummary:
 
 
 def export(db: Session, include_trivial: bool = False) -> Iterator[str]:
-    """The writing as JSON lines, oldest first, copies left out: one record per row, for looking at outside the app."""
+    """The writing as JSON lines, oldest first, copies and mail a program sent left out: one record per row, for looking at outside the app."""
     q = select(Writing).order_by(Writing.id)
     if not include_trivial:
         q = q.where(Writing.trivial.is_(False))
     for w in db.scalars(q.execution_options(yield_per=2000)):
-        if "duplicate" in w.flags.split() or "near-duplicate" in w.flags.split():
+        if {"duplicate", "near-duplicate", "automated"} & set(w.flags.split()):
             continue
         o = _out(w)
         yield (

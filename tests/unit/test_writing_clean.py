@@ -209,3 +209,32 @@ def test_rejoin_off_keeps_every_break() -> None:
     got, spans = clean.clean_email(WRAPPED, rejoin=False)
     assert got == WRAPPED
     assert spans == []
+
+
+@pytest.mark.parametrize(
+    ("subject", "text"),
+    [
+        ("CIR: r91379 - in web/trunk", "anything"),
+        (None, "Author: ada\nDate: 2011\nNew Revision: 91379\n\nModified:\n a.xml\nLog:\nfix the checks"),
+        (None, "Dear Sam, you have made changes in wms that need a completed code review. See here."),
+        (None, "Synchronization Log:\n12:00 Synchronizer Version 12"),
+        ("Out of Office AutoReply: plans", "I am away until Monday."),
+        ("Automatic reply: plans", "Away."),
+        ("Accepted: Team lunch", ""),
+        ("Declined: Team lunch", "Sorry, I'm off that day."),
+    ],
+)
+def test_mail_a_program_sent(subject: str | None, text: str) -> None:
+    assert clean.automated(subject, text)
+
+
+@pytest.mark.parametrize(
+    ("subject", "text"),
+    [
+        ("Re: Accepted offer", "Great news."),
+        ("CIR question", "What is the new revision number? Log: see below"),
+        (None, "My out of office was wrong, sorry."),
+    ],
+)
+def test_mail_the_person_wrote(subject: str | None, text: str) -> None:
+    assert not clean.automated(subject, text)
