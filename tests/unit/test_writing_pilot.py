@@ -6,6 +6,7 @@ strata-takeout's views; strata-models is the plugin's fake over real HTTP, answe
 import datetime
 import itertools
 import json
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -507,6 +508,7 @@ def test_the_pilot_over_http(
 
 def test_the_pilot_commands(
     capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
     db_env: str,
     writing_source: Source,
     served: FakeModels,
@@ -537,6 +539,41 @@ def test_the_pilot_commands(
     assert "judge " + pilot.JUDGE_MODEL in out
     assert cli.main(["writing", "pilot", "results", "--json"]) == 0
     assert json.loads(capsys.readouterr().out)["judged"] == 1
+    assert cli.main(["writing", "pilot", "export"]) == 2
+    assert "give --evals" in capsys.readouterr().err
+    assert cli.main(["writing", "pilot", "export", "--evals", str(tmp_path)]) == 0
+    assert f"3 tasks to {tmp_path}" in capsys.readouterr().out
+
+
+def test_the_pilot_is_exported_as_a_strata_models_eval(
+    db_session: Session, writing_source: Source, served: FakeModels, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setattr(pilot, "PER_MEDIUM", 1)
+    with pytest.raises(pilot.PilotFailed, match="no drafted pilot tasks"):
+        pilot.export(db_session, tmp_path)
+    tasks_ready(db_session, writing_source, per_medium=1)
+    pilot.draw(db_session, writing_source.engine)
+    pilot.draft(db_session, writing_source.engine)
+    half = db_session.scalars(select(WritingTask).order_by(WritingTask.id)).first()
+    assert half is not None
+    db_session.execute(WritingDraft.__table__.delete().where(WritingDraft.task_id == half.id, WritingDraft.arm == "A4"))
+    db_session.commit()
+    out = pilot.export(db_session, tmp_path)
+    assert (out.items, out.outputs) == (2, 2 * (len(pilot.ARMS) + 1))  # a task missing an arm is left out
+    items = [json.loads(line) for line in (tmp_path / "datasets" / "writing-pilot.jsonl").read_text().splitlines()]
+    assert {it["tags"]["medium"] for it in items} == set(pilot.MEDIUMS) - {half.medium}
+    first = items[0]
+    assert set(first["input"]) == {"task", "context", "examples"}
+    assert first["input"]["task"] == first["id"]
+    assert first["input"]["context"].startswith(("Them: ", "Subject: "))
+    assert first["input"]["examples"]
+    assert set(first["reference"]) == {"reply"}  # never "text": strata-models' Judge tab shows a reference's text
+    recorded = {
+        r["key"]: r["output"]["text"]
+        for r in map(json.loads, (tmp_path / "recorded" / "writing-pilot-v1.jsonl").read_text().splitlines())
+    }
+    assert recorded[json.dumps([first["id"], "R"])] == first["reference"]["reply"]
+    assert all(json.dumps([first["id"], a]) in recorded for a in pilot.ARMS)
 
 
 def test_a_draw_stops_once_it_has_enough(

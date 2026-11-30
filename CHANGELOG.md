@@ -4,6 +4,13 @@ Newest first, grouped by day. One entry per change, in the same commit or PR as 
 
 ## 2026-11-30
 
+**strata-voice: the pilot is exported to strata-models' evals and judged there (branch `claude/project-thread-l0qkez`)**
+Jonathan: "that sounds like an evals task tho? that supports human judging". strata-models' evals have the blind Judge tab, model judges beside people and their agreement, so the pilot's tasks and drafts go there instead of being judged on the Compare tab (companion strata-models PR: named pairs, the recorded model `writing-pilot-v1`, specs `writing-pilot-send` and `writing-pilot-like`).
+- `src/stratavoice/writing/pilot.py`: `export(db, evals_dir)` writes `datasets/writing-pilot.jsonl` (task, conversation, the person's own messages for a model judge; the real reply as the reference under `reply`, which the Judge tab does not show) and `recorded/writing-pilot-v1.jsonl` (each arm's draft and the real reply, keyed as strata-models' recorded runtime looks them up); only tasks with every arm drafted.
+- `src/stratavoice/cli.py`: `writing pilot export --evals DIR`.
+- `tests/unit/test_writing_pilot.py`: the export's files and keys, a half-drafted task left out, the command.
+- `docs/written-voice.md`, `AGENTS.md`: judged in strata-models' evals; the Compare tab, `judge` and `results` superseded.
+
 **strata-voice: the Compare tab's results give each model judge its own line (branch `claude/project-thread-l0qkez`)**
 The first judge (Gemini Flash on its free tier) gave 6 verdicts before its quota ran out, and Jonathan chose Mistral Large 4 on NVIDIA NIM to judge the rest; the results showed only the first judge listed, which would have been the one with 3 pairs.
 - `web/src/screens/WritingCompare.tsx`: one sentence per judge in `pilot.judges`, the same markup as before for one.
