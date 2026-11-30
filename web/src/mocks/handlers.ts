@@ -498,6 +498,13 @@ export const writingNoSample = http.get(at(paths.writing), () => HttpResponse.js
 export const pilotNone = http.get(at(paths.pilot), () => HttpResponse.json(pilotEmpty))
 /** Every pair answered: the results. */
 export const pilotFinished = http.get(at(paths.pilot), () => HttpResponse.json(pilotDone))
+// A judge swapped part way: the first one's few verdicts are kept apart from the second's.
+export const pilotTwoJudges = http.get(at(paths.pilot), () =>
+  HttpResponse.json({
+    ...pilotDone,
+    judges: [{ judge: 'gemini-3.5-flash-lite-api', pairs: 3, consistent: 2, send_agree: 1, like_agree: 1 }, ...pilotDone.judges],
+  }),
+)
 export const pilotError = http.get(at(paths.pilot), down)
 export const pilotPairsError = http.get(at(paths.pilotPairs), down)
 export const pilotAnswerFails = http.post(at(paths.pilotPair), down)

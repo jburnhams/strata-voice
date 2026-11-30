@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { pilotAnswerFails, pilotError, pilotFinished, pilotNone, pilotPairsError } from '../../src/mocks/handlers'
+import { pilotAnswerFails, pilotError, pilotFinished, pilotNone, pilotPairsError, pilotTwoJudges } from '../../src/mocks/handlers'
 import { openApp, screen, waitFor, within } from '../utils/render'
 import { mock, server } from '../utils/server'
 
@@ -57,6 +57,13 @@ describe('My writing: Compare', () => {
     expect(screen.getByText('All 150 pairs compared.')).toBeInTheDocument()
     expect(screen.getByText(/gave the same answer both ways round on 112 of 150 pairs/)).toBeInTheDocument()
     expect(screen.queryByRole('meter')).toBeNull()
+  })
+
+  it('gives each model judge its own line', async () => {
+    server.use(pilotTwoJudges)
+    openApp('/writing?tab=compare')
+    expect(await screen.findByText(/judge \(gemini-3\.5-flash-lite-api\) .* on 2 of 3 pairs/)).toBeInTheDocument()
+    expect(screen.getAllByText(/gave the same answer both ways round/)).toHaveLength(2)
   })
 
   it('brings a pair back when its answers do not go through', async () => {
