@@ -30,6 +30,7 @@ from sqlalchemy import (
 )
 from sqlalchemy.orm import DeclarativeBase, Mapped, MappedAsDataclass, mapped_column
 from strata_python.db import NAMING_CONVENTION
+from strata_python.db.vectors import Vector, hnsw_index
 from strata_python.tasks.queue import jobs_table
 
 
@@ -290,6 +291,75 @@ class WritingVerdict(Base):
     send: Mapped[str] = mapped_column(String(10))
     like: Mapped[str] = mapped_column(String(10))
     explanation: Mapped[str] = mapped_column(Text)
+    created: Mapped[datetime.datetime] = mapped_column(DateTime(timezone=True))
+
+
+#: The width of the `text-embed` role's vectors (bge-m3 in strata-models' registry, as strata-takeout's mail chunks): a
+#: model of another width needs a migration, and `Vector` refuses a wrong one at the write, not at the first search.
+EMBED_DIM = 1024
+
+
+class WritingVector(Base):
+    """An embedding of one training reply (`kind` "reply", its text) or of what it answered (`kind` "answered", the
+    message or line before it), for the pilot's retrieval over the whole archive (writing/learn.py): the nearest by
+    cosine in the database through the HNSW index, where re-embedding a pool of replies for every run took minutes and
+    could only look at the newest 1500. Keyed by the reply's `Writing.key`, which survives a rebuild of the corpus;
+    `text_hash` is a hash of what was embedded, so a reply whose cleaning changed is embedded again, and `model` the
+    one that answered. `medium` is copied from the reply so a search stays within one without a join."""
+
+    __tablename__ = "writing_vectors"
+    __table_args__ = (
+        UniqueConstraint("key", "kind"),
+        hnsw_index("ix_writing_vectors_vector_hnsw", "vector"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, init=False)
+    key: Mapped[str] = mapped_column(String(200), index=True)
+    kind: Mapped[str] = mapped_column(String(10))
+    medium: Mapped[str] = mapped_column(String(20), index=True)
+    text_hash: Mapped[str] = mapped_column(String(64))
+    model: Mapped[str] = mapped_column(String(100))
+    vector: Mapped[list[float]] = mapped_column(Vector(EMBED_DIM))
+    created: Mapped[datetime.datetime] = mapped_column(DateTime(timezone=True))
+
+
+class WritingTell(Base):
+    """A training reply the pilot learnt from (writing/learn.py, the "tells"): drawn like a task but from the train
+    split, so nothing about the dev tasks it is tested on is learnt. `draft` is the situation arm's imitation of it
+    (null until written), `differences` what gave the imitation away, one per line (null until compared), with the
+    models that wrote each."""
+
+    __tablename__ = "writing_tells"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, init=False)
+    key: Mapped[str] = mapped_column(String(200), unique=True)
+    medium: Mapped[str] = mapped_column(String(20), index=True)
+    recipient: Mapped[str | None] = mapped_column(String(32))
+    subject: Mapped[str | None] = mapped_column(Text)
+    context: Mapped[str] = mapped_column(Text)
+    reply: Mapped[str] = mapped_column(Text)
+    words: Mapped[int] = mapped_column(Integer)
+    brief: Mapped[str] = mapped_column(Text)
+    created: Mapped[datetime.datetime] = mapped_column(DateTime(timezone=True))
+    draft: Mapped[str | None] = mapped_column(Text, default=None)
+    examples: Mapped[str | None] = mapped_column(Text, default=None)
+    differences: Mapped[str | None] = mapped_column(Text, default=None)
+    model: Mapped[str | None] = mapped_column(String(100), default=None)
+
+
+class WritingRules(Base):
+    """What the tells of one medium add up to: a short list of the person's habits the imitations missed, each citing
+    the tells it was seen in (JSON `[{"rule": ..., "tells": [keys]}]`), kept only when two tells or more show it, so a
+    rule rests on real examples rather than a model's description (voice-research W-D4). The newest row of a medium
+    is the one used; an older one stays, so a draft can be traced to the rules it was given (`WritingDraft.examples`
+    names the row)."""
+
+    __tablename__ = "writing_rules"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, init=False)
+    medium: Mapped[str] = mapped_column(String(20), index=True)
+    rules: Mapped[str] = mapped_column(Text)
+    model: Mapped[str] = mapped_column(String(100))
     created: Mapped[datetime.datetime] = mapped_column(DateTime(timezone=True))
 
 

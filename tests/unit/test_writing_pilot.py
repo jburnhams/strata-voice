@@ -18,8 +18,18 @@ from strata_python.testing import FakeModels
 from writing import Source, at
 
 from stratavoice import cli
-from stratavoice.models import Writing, WritingDraft, WritingPair, WritingTask, WritingVerdict
-from stratavoice.writing import pilot
+from stratavoice.models import (
+    EMBED_DIM,
+    Writing,
+    WritingDraft,
+    WritingPair,
+    WritingRules,
+    WritingTask,
+    WritingTell,
+    WritingVector,
+    WritingVerdict,
+)
+from stratavoice.writing import learn, pilot
 
 ids = itertools.count(1)
 
@@ -93,9 +103,10 @@ def answered(src: Source, w: Writing, inbound: str = "Did you get the tickets? A
 
 
 def vector(text: str) -> list[float]:
-    """A stand-in embedding: how much a text is about boilers, about football, and anything at all."""
+    """A stand-in embedding: how much a text is about boilers, about football, and anything at all, padded with zeros
+    to the width the vectors table keeps (models.EMBED_DIM)."""
     t = text.lower()
-    return [float(t.count("boiler")), float(t.count("football")), 0.1]
+    return [float(t.count("boiler")), float(t.count("football")), 0.1] + [0.0] * (EMBED_DIM - 3)
 
 
 @pytest.fixture
@@ -107,6 +118,12 @@ def served(models: FakeModels) -> FakeModels:
     def write(params: dict[str, Any]) -> dict[str, Any]:
         if params["system"] == pilot.BRIEF_SYSTEM:
             return {"text": BRIEF, "cost_usd": 0.001}
+        if params["system"] == learn.COMPARE_SYSTEM:
+            return {"text": "- No greeting, starts with the answer\n- Short sentences\nnot a difference"}
+        if params["system"] == learn.RULES_SYSTEM:
+            return {
+                "text": "- Starts with the answer, no greeting [1, 2]\n- Short sentences [1]\n- Cites a note not there [1, 99]"
+            }
         shown = params["prompt"].count("<example>")
         return {"text": f"draft with {shown} examples", "cost_usd": 0.002}
 
@@ -651,3 +668,197 @@ def test_no_transaction_is_open_while_a_model_works(
     assert open_during
     assert not any(open_during)
     assert db_session.expire_on_commit  # put back as it was
+
+
+def learning_ready(db: Session, src: Source, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A drafted pilot of one task per medium, and training replies long enough to learn from: two threads each."""
+    monkeypatch.setattr(pilot, "PER_MEDIUM", 1)
+    monkeypatch.setattr(learn, "TELLS_PER_MEDIUM", 2)
+    tasks_ready(db, src, per_medium=1)
+    for medium in pilot.MEDIUMS:
+        for i in range(2):
+            answered(src, row(db, medium, "train", REPLY + f" and the boiler too {i}", day=-30 - i))
+    pilot.draw(db, src.engine)
+    pilot.draft(db, src.engine)
+
+
+def test_the_archive_is_embedded_once_and_again_only_where_a_text_changed(
+    db_session: Session, writing_source: Source, served: FakeModels, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(learn, "EMBED_ROWS", 2)  # more than one step a medium
+    tasks_ready(db_session, writing_source, per_medium=1)
+    unanswered = row(db_session, "email-work", "train", "a reply to a mail we never had, about the boiler")
+    row(db_session, "email-work", "dev", "a dev reply is never embedded, nor a trivial one", trivial=False)
+    done = learn.embed(db_session, writing_source.engine)
+    # four training replies a medium, each with what it answered; the unanswered mail has its own text only
+    assert done.added == {"email-work": 9, "email-personal": 8, "chat-direct": 8}
+    assert done.vectors == 25
+    kinds = {(v.key, v.kind) for v in db_session.scalars(select(WritingVector))}
+    assert (unanswered.key, learn.REPLY) in kinds
+    assert (unanswered.key, learn.ANSWERED) not in kinds
+    assert learn.embed(db_session, writing_source.engine).added == dict.fromkeys(pilot.MEDIUMS, 0)
+    unanswered.text = "a reply to a mail we never had, cleaned again"
+    db_session.commit()
+    again = learn.embed(db_session, writing_source.engine)
+    assert again.added["email-work"] == 1
+    assert again.vectors == 25  # replaced, not added beside
+
+
+def test_the_situation_is_the_same_recipient_first_then_the_nearest_and_never_a_skipped_thread(
+    db_session: Session, writing_source: Source, served: FakeModels, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    tasks_ready(db_session, writing_source, per_medium=1)
+    mine = answered(
+        writing_source,
+        row(db_session, "chat-direct", "train", "a reply to them about the weather", recipient="r9"),
+        inbound="Football later?",
+    )
+    learn.embed(db_session, writing_source.engine)
+    boiler = vector("the boiler")
+    got = learn.situation(db_session, "chat-direct", "r9", boiler, 3)
+    assert got[0].key == mine.key  # the same person first, though what it answered is about football
+    assert all(w.medium == "chat-direct" and w.split == "train" for w in got)
+    assert len(got) == 3
+    monkeypatch.setattr(learn, "SAME_RECIPIENT", 1)
+    assert learn.situation(db_session, "chat-direct", "r1", boiler, 3)[0].recipient == "r1"
+    skipped = learn.situation(db_session, "chat-direct", "r9", boiler, 5, frozenset({mine.group_key}))
+    assert mine.key not in {w.key for w in skipped}
+
+
+def test_rules_count_only_with_two_real_notes_behind_them() -> None:
+    got = learn.parse_rules(
+        "- No greeting [1, 2]\n- Once [2]\n- Cites one that is not there [2, 9]\nnot a rule [1, 2]\n- Again [1,2,2]",
+        ["k1", "k2"],
+    )
+    assert got == [{"rule": "No greeting", "tells": ["k1", "k2"]}, {"rule": "Again", "tells": ["k1", "k2"]}]
+
+
+def test_the_learnt_arm_is_drafted_from_tells_rules_and_the_archive_then_exported(
+    db_session: Session, writing_source: Source, served: FakeModels, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    learning_ready(db_session, writing_source, monkeypatch)
+    with pytest.raises(pilot.PilotFailed, match="no rules for chat-direct, email-personal, email-work"):
+        learn._draft(db_session, writing_source.engine, lambda *a: None)  # pyright: ignore[reportPrivateUsage] - A5 before any tell
+    learn.embed(db_session, writing_source.engine)
+    done = learn.learn(db_session, writing_source.engine)
+    assert done.tells == dict.fromkeys(pilot.MEDIUMS, 2)
+    assert (done.drafted, done.compared, done.drafts) == (6, 6, 3)
+    assert done.rules == dict.fromkeys(pilot.MEDIUMS, 1)  # the rule seen once, or citing a note not there, is dropped
+    tells = db_session.scalars(select(WritingTell)).all()
+    tasks = {t.key for t in db_session.scalars(select(WritingTask))}
+    rows = {w.key: w for w in db_session.scalars(select(Writing))}
+    assert all(rows[t.key].split == "train" and t.key not in tasks for t in tells)  # learnt from training replies only
+    for t in tells:
+        assert t.differences == "No greeting, starts with the answer\nShort sentences"
+        shown = (t.examples or "").split()
+        assert shown
+        assert t.key not in shown
+        assert all(rows[k].group_key != rows[t.key].group_key for k in shown)  # never its own thread
+    rules = db_session.scalars(select(WritingRules)).all()
+    assert all(
+        json.loads(r.rules)
+        == [{"rule": "Starts with the answer, no greeting", "tells": json.loads(r.rules)[0]["tells"]}]
+        for r in rules
+    )
+    asked = [
+        j["params"]["prompt"]
+        for j in served.jobs
+        if j["role"] == "write" and "Habits of this person" in j["params"]["prompt"]
+    ]
+    assert len(asked) == 3
+    assert all("<answered>" in a and "<imitation>" in a and "- Starts with the answer, no greeting" in a for a in asked)
+    a5 = db_session.scalars(select(WritingDraft).where(WritingDraft.arm == pilot.LEARNT)).all()
+    assert len(a5) == 3
+    assert all(d.examples.split()[-1].startswith("rules:") for d in a5)
+    again = learn.learn(db_session, writing_source.engine)
+    assert (again.drafted, again.compared, again.drafts) == (0, 0, 0)
+    assert len(db_session.scalars(select(WritingRules)).all()) == 3  # not made again with nothing new
+    out = pilot.export(db_session, tmp_path)
+    assert out.outputs == 3 * (len(pilot.ARMS) + 2)
+    recorded = (tmp_path / "recorded" / "writing-pilot-v1.jsonl").read_text()
+    assert pilot.LEARNT in {json.loads(json.loads(r)["key"])[1] for r in recorded.splitlines()}
+
+
+def test_the_learnt_arm_commands(
+    capsys: pytest.CaptureFixture[str],
+    db_env: str,
+    writing_source: Source,
+    served: FakeModels,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from stratavoice import db
+
+    with db.session() as s:
+        learning_ready(s, writing_source, monkeypatch)
+    assert cli.main(["writing", "pilot", "embed"]) == 0
+    assert "vectors in all" in capsys.readouterr().out
+    assert cli.main(["writing", "pilot", "learn"]) == 0
+    out = capsys.readouterr().out
+    assert "6 imitated, 6 compared" in out
+    assert f"3 {pilot.LEARNT} draft(s) written" in out
+
+
+def test_each_learning_step_names_what_failed_and_a_rerun_does_only_that(
+    db_session: Session, writing_source: Source, served: FakeModels, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    learning_ready(db_session, writing_source, monkeypatch)
+    answered(writing_source, row(db_session, "chat-direct", "train", REPLY + " about the boiler", recipient=None))
+    row(db_session, "chat-direct", "train", REPLY + " answering nothing we have")
+    served.results["text-embed"] = {"vectors": []}
+    with pytest.raises(pilot.PilotFailed, match="one vector per text"):
+        learn.embed(db_session, writing_source.engine)
+    served.results["text-embed"] = lambda p: {"vectors": [vector(t) for t in p["texts"]]}
+    learn.embed(db_session, writing_source.engine)
+    assert learn.situation(db_session, "chat-direct", None, vector("boiler"), 2)  # nobody to put first
+    quiet = lambda *a: None  # noqa: E731
+    assert learn._draw(db_session, writing_source.engine, quiet) == dict.fromkeys(pilot.MEDIUMS, 2)  # pyright: ignore[reportPrivateUsage]
+    assert learn._draw(db_session, writing_source.engine, quiet) == dict.fromkeys(pilot.MEDIUMS, 2)  # pyright: ignore[reportPrivateUsage] - enough
+    written = served.results["write"]
+    assert callable(written)
+
+    def empty_drafts(params: dict[str, Any]) -> Any:
+        return {"text": "  "} if params["system"] == pilot.DRAFT_SYSTEM else written(params)
+
+    served.fail("overloaded", role="write")
+    with pytest.raises(pilot.PilotFailed, match=r"1 of 6 tells were not imitated: tell \d+: overloaded"):
+        learn.learn(db_session, writing_source.engine)
+    served.results["write"] = empty_drafts
+    with pytest.raises(pilot.PilotFailed, match=r"1 of 1 tells were not imitated: .*with nothing"):
+        learn.learn(db_session, writing_source.engine)
+    served.results["write"] = written
+    assert learn._imitate(db_session, quiet) == 1  # pyright: ignore[reportPrivateUsage]
+    served.fail("overloaded", role="write")
+    with pytest.raises(pilot.PilotFailed, match=r"1 of 6 tells were not compared: tell \d+: overloaded"):
+        learn._compare(db_session, quiet)  # pyright: ignore[reportPrivateUsage]
+    assert learn._compare(db_session, quiet) == 1  # pyright: ignore[reportPrivateUsage]
+    assert learn._rules(db_session, fresh=True) == dict.fromkeys(pilot.MEDIUMS, 1)  # pyright: ignore[reportPrivateUsage]
+    served.fail("overloaded", role="write")
+    with pytest.raises(pilot.PilotFailed, match=r"1 of 3 A5 drafts were not written: task \d+: overloaded"):
+        learn.learn(db_session, writing_source.engine)
+    served.results["write"] = empty_drafts
+    with pytest.raises(pilot.PilotFailed, match="1 of 1 A5 drafts were not written: the writer answered task"):
+        learn.learn(db_session, writing_source.engine)
+    served.results["write"] = written
+    assert learn.learn(db_session, writing_source.engine).drafts == 1
+
+
+def test_the_learnt_prompt_leaves_out_what_it_does_not_have(db_session: Session) -> None:
+    task = WritingTask(
+        key="k",
+        medium="chat-direct",
+        recipient=None,
+        subject=None,
+        context=json.dumps([["them", "Boiler fixed?"]]),
+        reply=REPLY,
+        words=17,
+        brief=BRIEF,
+        brief_model="m",
+        created=at(0),
+    )
+    bare = learn.model_prompt(task, [], [], [])
+    assert "<example>" not in bare
+    assert "Habits" not in bare
+    assert "<imitation>" not in bare
+    assert "Them: Boiler fixed?" in bare
+    w = row(db_session, "chat-direct", "train")
+    assert "<answered>" not in learn.model_prompt(task, [(w, None)], [], [])

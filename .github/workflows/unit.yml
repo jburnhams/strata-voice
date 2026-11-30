@@ -87,6 +87,9 @@ jobs:
         if: matrix.python-version == '3.13' && matrix.os == 'ubuntu-latest'
         run: |
           ls /usr/lib/postgresql/*/bin/initdb || (sudo apt-get update && sudo apt-get install -y postgresql)
+          # pgvector for writing_vectors (writing/learn.py), matched to the server binaries the run starts
+          v=$(basename "$(dirname "$(dirname "$(ls -d /usr/lib/postgresql/*/bin/initdb | tail -1)")")")
+          sudo apt-get update && sudo apt-get install -y "postgresql-$v-pgvector"
           uv run --locked pytest tests/unit --pg -q
       - name: Upload coverage
         if: matrix.python-version == '3.13' && matrix.os == 'ubuntu-latest'

@@ -65,6 +65,8 @@ MEDIUMS = ("email-work", "email-personal", "chat-direct")
 PER_MEDIUM = 10
 ARMS = ("A0", "A1", "A2", "A3", "A4")
 REAL = "R"
+# The learnt arm, added after the preregistered five (writing/learn.py): drafted by `learn`, never by `draft`.
+LEARNT = "A5"
 # (first, second): the first arm's win rate is the result. A3-A1 is the main one (does the situation matter), A3-A2
 # (does topic hurt), A4-A3 (dump or retrieve), A1-A0 (do examples help at all), A3-R (how far from the person).
 CONTRASTS = (("A3", "A1"), ("A3", "A2"), ("A4", "A3"), ("A1", "A0"), ("A3", REAL))
@@ -905,7 +907,8 @@ def export(db: Session, evals_dir: Path) -> Exported:
     """Write the pilot into strata-models' private eval folder (`<data>/evals`): `datasets/writing-pilot.jsonl`, one item per task (input:
     `task`, `context` the conversation as the Judge tab shows it, `examples` the person's own messages in the medium for a model judge;
     reference: `reply`, never `text`, which the Judge tab would show), and `recorded/writing-pilot-v1.jsonl`, each arm's draft keyed as the
-    recorded runtime finds it (the JSON list of task and arm). Only tasks with every arm drafted go in, so every pair can be judged."""
+    recorded runtime finds it (the JSON list of task and arm). Only tasks with every arm drafted go in, so every pair can be judged;
+    the learnt arm A5 (writing/learn.py) goes in once every one of them has it."""
     tasks = db.scalars(select(WritingTask).order_by(WritingTask.id)).all()
     drafts = _drafts(db, (t.id for t in tasks))
     arms = (*ARMS, REAL)
@@ -914,6 +917,10 @@ def export(db: Session, evals_dir: Path) -> Exported:
         raise PilotFailed(
             "There are no drafted pilot tasks yet: draw and draft them first (strata-voice writing pilot draw, draft)."
         )
+    if all(
+        (t.id, LEARNT) in drafts for t in whole
+    ):  # the learnt arm goes in once every task has it, so each pair can be judged
+        arms = (*arms, LEARNT)
     examples = {m: _references(db, m) for m in {t.medium for t in whole}}
     items = [
         {
