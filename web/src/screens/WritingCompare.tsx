@@ -188,7 +188,6 @@ function PairSkeleton() {
 
 function Results({ pilot }: { pilot: PilotSummary }) {
   const overall = pilot.results.filter(r => r.medium === null)
-  const judge = pilot.judges[0]
   return (
     <section aria-labelledby="results" className="grid gap-4">
       <div className="flex flex-wrap items-center gap-3">
@@ -217,12 +216,13 @@ function Results({ pilot }: { pilot: PilotSummary }) {
           },
         ]}
       />
-      {judge && (
-        <p className="type-body-sm">
+      {/* One line per model judge: a judge swapped part way (a free tier that ran out) keeps its few verdicts apart. */}
+      {pilot.judges.map(judge => (
+        <p key={judge.judge} className="type-body-sm">
           The model judge ({judge.judge}) gave the same answer both ways round on {judge.consistent} of {judge.pairs} pairs, and on those
           chose as you did {judge.send_agree} times for sending and {judge.like_agree} for sounding like you.
         </p>
-      )}
+      ))}
     </section>
   )
 }

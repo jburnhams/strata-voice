@@ -2,6 +2,14 @@
 
 Newest first, grouped by day. One entry per change, in the same commit or PR as the change.
 
+## 2026-11-30
+
+**strata-voice: the Compare tab's results give each model judge its own line (branch `claude/project-thread-l0qkez`)**
+The first judge (Gemini Flash on its free tier) gave 6 verdicts before its quota ran out, and Jonathan chose Mistral Large 4 on NVIDIA NIM to judge the rest; the results showed only the first judge listed, which would have been the one with 3 pairs.
+- `web/src/screens/WritingCompare.tsx`: one sentence per judge in `pilot.judges`, the same markup as before for one.
+- `web/src/mocks/handlers.ts`: the `pilotTwoJudges` state.
+- `web/tests/integration/WritingCompare.test.tsx`: each judge gets its own line.
+
 ## 2026-11-29
 
 **strata-voice: the pilot's drafts and verdicts go to strata-models in one call (branch `claude/project-thread-l0qkez`)**
