@@ -31,6 +31,7 @@ def upgrade() -> None:
         sa.Column("id", sa.Integer(), nullable=False),
         sa.Column("medium", sa.String(length=20), nullable=False),
         sa.Column("rules", sa.Text(), nullable=False),
+        sa.Column("tells", sa.Text(), nullable=False),
         sa.Column("model", sa.String(length=100), nullable=False),
         sa.Column("created", sa.DateTime(timezone=True), nullable=False),
         sa.PrimaryKeyConstraint("id", name=op.f("pk_writing_rules")),

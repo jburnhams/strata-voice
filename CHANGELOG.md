@@ -6,12 +6,12 @@ Newest first, grouped by day. One entry per change, in the same commit or PR as 
 
 **strata-voice: the pilot's learnt arm, A5 (branch `claude/project-thread-l0qkez`)**
 Jonathan judged 21 pairs of the situation arm against his real reply and picked the real one 20 times; asked how his verdicts feed back, he chose "Learn the tells", and asked that the archive's embeddings make the retrieval fast. strata-takeout's vectors are mail pieces and chat windows, missing for Messenger, Google Chat, texts and recent WhatsApp, so the app keeps its own, one per reply and one per message answered.
-- `src/stratavoice/models.py`: **new** `WritingVector` (`Vector(EMBED_DIM)` with an HNSW index), `WritingTell`, `WritingRules`; `src/stratavoice/migrations/20261130_a59a7058df98_writing_vectors_tells_and_rules.py` **new** (creates the `vector` extension on Postgres if missing).
-- `src/stratavoice/writing/learn.py` **new**: `embed` (the training replies of the three media and what they answered, again only where the text changed), `situation` (nearest in the database, the same recipient first, a thread skipped), `learn` (tells drawn from train, imitated, compared, rules citing two notes or more, then A5 for each pilot task: 20 examples with what each answered, the rules, two imitations told apart).
+- `src/stratavoice/models.py`: **new** `WritingVector` (`Vector(EMBED_DIM)` with an HNSW index), `WritingTell`, `WritingRules` (with the tells each was made from, so a run stopped before the rules makes them next time); `src/stratavoice/migrations/20261130_a59a7058df98_writing_vectors_tells_and_rules.py` **new** (creates the `vector` extension on Postgres if missing).
+- `src/stratavoice/writing/learn.py` **new**: `embed` (the training replies of the three media and what they answered, again only where the text changed), `situation` (nearest in the database with every filter inside the search, the same recipient first and capped, a thread skipped), `learn` (tells drawn from train, imitated, compared, rules citing two notes or more, then A5 for each pilot task: 20 examples with what each answered, the rules, two imitations told apart).
 - `src/stratavoice/writing/pilot.py`: `LEARNT`; `export` adds A5 once every task has it.
 - `src/stratavoice/cli.py`: `writing pilot embed` and `writing pilot learn`.
 - `tests/unit/test_writing_pilot.py`: embedding once and again on a change, the situation's order and skipped thread, rules that need two real notes, the whole of `learn` and the export with A5, each step's failure named and done again alone, the commands; the stand-in vectors are padded to `EMBED_DIM`.
-- `.github/workflows/unit.yml`, `README.md`: the Postgres leg installs pgvector for the server it starts.
+- `.github/workflows/unit.yml`, `README.md`: pgvector is installed before the Postgres checks (`strata-db check` and the unit suite with `--pg`).
 - `docs/written-voice.md`, `AGENTS.md`: the learnt arm.
 
 **strata-voice: the pilot is exported to strata-models' evals and judged there (branch `claude/project-thread-l0qkez`)**

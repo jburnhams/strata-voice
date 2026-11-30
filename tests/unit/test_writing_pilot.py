@@ -720,7 +720,8 @@ def test_the_situation_is_the_same_recipient_first_then_the_nearest_and_never_a_
     assert all(w.medium == "chat-direct" and w.split == "train" for w in got)
     assert len(got) == 3
     monkeypatch.setattr(learn, "SAME_RECIPIENT", 1)
-    assert learn.situation(db_session, "chat-direct", "r1", boiler, 3)[0].recipient == "r1"
+    capped = learn.situation(db_session, "chat-direct", "r1", boiler, 3)
+    assert [w.recipient for w in capped].count("r1") == 1  # the rest are to other people, though r1 has more
     skipped = learn.situation(db_session, "chat-direct", "r9", boiler, 5, frozenset({mine.group_key}))
     assert mine.key not in {w.key for w in skipped}
 
@@ -773,6 +774,27 @@ def test_the_learnt_arm_is_drafted_from_tells_rules_and_the_archive_then_exporte
     again = learn.learn(db_session, writing_source.engine)
     assert (again.drafted, again.compared, again.drafts) == (0, 0, 0)
     assert len(db_session.scalars(select(WritingRules)).all()) == 3  # not made again with nothing new
+    # a tell compared by a run that stopped before the rules were made: the next run makes them again from it
+    late = WritingTell(
+        key="late",
+        medium="chat-direct",
+        recipient=None,
+        subject=None,
+        context="[]",
+        reply=REPLY,
+        words=17,
+        brief=BRIEF,
+        created=at(0),
+        draft="x",
+        differences="Short sentences",
+    )
+    db_session.add(late)
+    db_session.commit()
+    assert learn.learn(db_session, writing_source.engine).compared == 0
+    newest = learn.rules_for(db_session, "chat-direct")
+    assert newest is not None
+    assert "late" in newest.tells.split()
+    assert len(db_session.scalars(select(WritingRules)).all()) == 4
     out = pilot.export(db_session, tmp_path)
     assert out.outputs == 3 * (len(pilot.ARMS) + 2)
     recorded = (tmp_path / "recorded" / "writing-pilot-v1.jsonl").read_text()
@@ -831,7 +853,7 @@ def test_each_learning_step_names_what_failed_and_a_rerun_does_only_that(
     with pytest.raises(pilot.PilotFailed, match=r"1 of 6 tells were not compared: tell \d+: overloaded"):
         learn._compare(db_session, quiet)  # pyright: ignore[reportPrivateUsage]
     assert learn._compare(db_session, quiet) == 1  # pyright: ignore[reportPrivateUsage]
-    assert learn._rules(db_session, fresh=True) == dict.fromkeys(pilot.MEDIUMS, 1)  # pyright: ignore[reportPrivateUsage]
+    assert learn._rules(db_session) == dict.fromkeys(pilot.MEDIUMS, 1)  # pyright: ignore[reportPrivateUsage]
     served.fail("overloaded", role="write")
     with pytest.raises(pilot.PilotFailed, match=r"1 of 3 A5 drafts were not written: task \d+: overloaded"):
         learn.learn(db_session, writing_source.engine)

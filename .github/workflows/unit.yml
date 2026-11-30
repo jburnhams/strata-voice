@@ -68,6 +68,13 @@ jobs:
       - name: Lockfile, lint, format and types (once, on the newest Python)
         if: matrix.python-version == '3.13' && matrix.os == 'ubuntu-latest'
         run: uv run --locked strata-check --fast
+      # pgvector for writing_vectors (writing/learn.py), matched to the server binaries the Postgres checks start
+      - name: pgvector for the Postgres checks
+        if: matrix.python-version == '3.13' && matrix.os == 'ubuntu-latest'
+        run: |
+          ls /usr/lib/postgresql/*/bin/initdb || (sudo apt-get update && sudo apt-get install -y postgresql)
+          v=$(basename "$(dirname "$(dirname "$(ls -d /usr/lib/postgresql/*/bin/initdb | tail -1)")")")
+          sudo apt-get update -q && sudo apt-get install -y -q "postgresql-$v-pgvector"
       - name: Migrations run from empty, match the models and downgrade (strata-db check)
         if: matrix.python-version == '3.13' && matrix.os == 'ubuntu-latest'
         run: uv run --locked strata-db check
@@ -87,9 +94,6 @@ jobs:
         if: matrix.python-version == '3.13' && matrix.os == 'ubuntu-latest'
         run: |
           ls /usr/lib/postgresql/*/bin/initdb || (sudo apt-get update && sudo apt-get install -y postgresql)
-          # pgvector for writing_vectors (writing/learn.py), matched to the server binaries the run starts
-          v=$(basename "$(dirname "$(dirname "$(ls -d /usr/lib/postgresql/*/bin/initdb | tail -1)")")")
-          sudo apt-get update && sudo apt-get install -y "postgresql-$v-pgvector"
           uv run --locked pytest tests/unit --pg -q
       - name: Upload coverage
         if: matrix.python-version == '3.13' && matrix.os == 'ubuntu-latest'

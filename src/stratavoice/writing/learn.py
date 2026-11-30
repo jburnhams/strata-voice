@@ -170,25 +170,25 @@ def situation(
     `SAME_RECIPIENT` of them when `k` is more than that), then to anyone. Replies in a thread of `skip` (group keys)
     are never chosen, so a tell is not shown its own reply."""
 
-    def found(rows: list[tuple[Any, float]]) -> list[Writing]:
-        keys = [str(v.key) for v, _ in rows]
-        by_key = {w.key: w for w in db.scalars(select(Writing).where(Writing.key.in_(keys), *_training(medium)))}
-        return [by_key[k] for k in keys if k in by_key and by_key[k].group_key not in skip]
-
+    # Every filter goes into the search itself, so the nearest `k` are the nearest that may be chosen: filtered after
+    # the limit, a tell whose own thread held the nearest few would be imitated with no examples at all.
     near = select(WritingVector).join(Writing, Writing.key == WritingVector.key)
-    where = [WritingVector.kind == ANSWERED, WritingVector.medium == medium]
-    same: list[Writing] = []
-    if recipient:
-        cap = k if k <= SAME_RECIPIENT else SAME_RECIPIENT
-        same = found(
-            nearest(
-                db, WritingVector.vector, query, k=cap + 10, where=[*where, Writing.recipient == recipient], select=near
-            )
-        )[:cap]
+    where = [WritingVector.kind == ANSWERED, WritingVector.medium == medium, *_training(medium)]
+    if skip:
+        where.append(Writing.group_key.not_in(skip))
+
+    def found(more: list[Any], n: int) -> list[Writing]:
+        keys = [
+            str(v.key) for v, _ in nearest(db, WritingVector.vector, query, k=n, where=[*where, *more], select=near)
+        ]
+        by_key = {w.key: w for w in db.scalars(select(Writing).where(Writing.key.in_(keys)))}
+        return [by_key[k] for k in keys if k in by_key]
+
+    same = found([Writing.recipient == recipient], min(k, SAME_RECIPIENT)) if recipient else []
+    # Past the cap the rest are to other people, so the writer also sees how the person writes to anyone else.
+    others = [Writing.recipient.is_distinct_from(recipient)] if recipient and k > SAME_RECIPIENT else []
     chosen = {w.key for w in same}
-    rest = [
-        w for w in found(nearest(db, WritingVector.vector, query, k=3 * k + 10, where=where)) if w.key not in chosen
-    ]
+    rest = [w for w in found(others, k) if w.key not in chosen]
     return (same + rest)[:k]
 
 
@@ -199,7 +199,7 @@ def learn(db: Session, src: Engine, progress: Callable[..., None] = report_progr
         tells = _draw(db, src, progress)
         drafted = _imitate(db, progress)
         compared = _compare(db, progress)
-        rules = _rules(db, fresh=compared > 0)
+        rules = _rules(db)
         drafts = _draft(db, src, progress)
     return Learnt(tells=tells, drafted=drafted, compared=compared, rules=rules, drafts=drafts)
 
@@ -392,9 +392,10 @@ def parse_rules(text: str, numbered: Sequence[str]) -> list[dict[str, Any]]:
     return out[:MAX_RULES]
 
 
-def _rules(db: Session, fresh: bool) -> dict[str, int]:
-    """Each medium's rules from its compared tells: made when there are none yet, or again when a tell was compared
-    in this run."""
+def _rules(db: Session) -> dict[str, int]:
+    """Each medium's rules from its compared tells: made when there are none yet, or again when the tells compared
+    are not the ones the newest rules were made from (kept on the row, so a run stopped after comparing and before
+    making the rules makes them on the next run)."""
     out: dict[str, int] = {}
     for medium in pilot.MEDIUMS:
         current = rules_for(db, medium)
@@ -407,7 +408,7 @@ def _rules(db: Session, fresh: bool) -> dict[str, int]:
                 .order_by(WritingTell.id)
             )
         )
-        if len(tells) < MIN_TELLS or (current is not None and not fresh):
+        if len(tells) < MIN_TELLS or (current is not None and set(current.tells.split()) == {t.key for t in tells}):
             out[medium] = len(json.loads(current.rules)) if current else 0
             continue
         notes = "\n\n".join(
@@ -423,7 +424,15 @@ def _rules(db: Session, fresh: bool) -> dict[str, int]:
             "the rules were not made",
         )
         rules = parse_rules(pilot._text(result), [t.key for t in tells])
-        db.add(WritingRules(medium=medium, rules=json.dumps(rules), model=model, created=pilot._now()))
+        db.add(
+            WritingRules(
+                medium=medium,
+                rules=json.dumps(rules),
+                tells=" ".join(t.key for t in tells),
+                model=model,
+                created=pilot._now(),
+            )
+        )
         db.commit()
         out[medium] = len(rules)
     return out

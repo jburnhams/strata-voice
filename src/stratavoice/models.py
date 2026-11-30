@@ -359,6 +359,7 @@ class WritingRules(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True, init=False)
     medium: Mapped[str] = mapped_column(String(20), index=True)
     rules: Mapped[str] = mapped_column(Text)
+    tells: Mapped[str] = mapped_column(Text)  # every compared tell it was made from (keys), cited or not
     model: Mapped[str] = mapped_column(String(100))
     created: Mapped[datetime.datetime] = mapped_column(DateTime(timezone=True))
 
