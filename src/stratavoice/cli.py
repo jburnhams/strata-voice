@@ -16,6 +16,7 @@ import shutil
 import sys
 import uuid
 from collections.abc import Sequence
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from strata_python import cli as shared
@@ -272,6 +273,15 @@ def cmd_writing_pilot(args: argparse.Namespace) -> int:
         cost = f", ${done.cost_usd:.2f}" if done.cost_usd is not None else ""
         print(f"  {done.drafts} draft(s) written, {done.pairs} pair(s) made{cost}")
         return 0
+    if args.step == "export":
+        if not args.evals:
+            print("  give --evals: strata-models' eval folder (its data folder's evals/)", file=sys.stderr)
+            return 2
+        with db.session() as s:
+            out = trial.export(s, Path(args.evals))
+        print(f"  {out.items} tasks to {out.dataset}")
+        print(f"  {out.outputs} drafts and real replies to {out.recorded}")
+        return 0
     if args.step == "judge":
         from sqlalchemy.orm import Session
 
@@ -352,9 +362,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     we.add_argument("--trivial", action="store_true", help="include the trivial rows too")
     we.set_defaults(fn=cmd_writing_export)
     wp = wsub.add_parser("pilot", help="step 2's pilot: draw the tasks, draft every arm, judge, read the results")
-    wp.add_argument("step", choices=("draw", "draft", "judge", "results"))
+    wp.add_argument("step", choices=("draw", "draft", "judge", "results", "export"))
     wp.add_argument("--model", help="judge: the model judge (default: writing/pilot.py JUDGE_MODEL, another family)")
     wp.add_argument("--json", action="store_true", help="results: as JSON")
+    wp.add_argument(
+        "--evals", help="export: strata-models' eval folder (its data folder's evals/), where the dataset and drafts go"
+    )
     wp.set_defaults(fn=cmd_writing_pilot)
     shared.add_set(sub, settings.SETTINGS)
     shared.add_serve(sub, run_server, default_port=8370)

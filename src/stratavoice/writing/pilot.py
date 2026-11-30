@@ -41,6 +41,7 @@ import random
 import time
 from collections import defaultdict
 from collections.abc import Callable, Generator, Iterable, Iterator, Sequence
+from pathlib import Path
 from typing import Any, TypeVar
 
 from sqlalchemy import Engine, func, or_, select
@@ -882,6 +883,56 @@ def _judge(db: Session, model: str, progress: Callable[..., None]) -> Judged:
     if failures:
         raise _failed("verdicts were not given", failures, len(wanted))
     return Judged(judge=model, verdicts=written)
+
+
+# strata-models judges the pilot (Jonathan, 2026-11-30: "that sounds like an evals task tho? that supports human judging"): its evals have
+# the blind Judge tab, model judges beside people and their agreement. `export` writes the tasks and every arm's draft there, as the dataset
+# of its specs writing-pilot-send and writing-pilot-like and the recorded outputs of its model writing-pilot-v1, so nothing is drafted again.
+EVAL_DATASET = "writing-pilot"
+EVAL_RECORDED = "writing-pilot-v1"
+
+
+class Exported(ApiModel):
+    """What `export` wrote: items, recorded outputs, and the two files."""
+
+    items: int
+    outputs: int
+    dataset: str
+    recorded: str
+
+
+def export(db: Session, evals_dir: Path) -> Exported:
+    """Write the pilot into strata-models' private eval folder (`<data>/evals`): `datasets/writing-pilot.jsonl`, one item per task (input:
+    `task`, `context` the conversation as the Judge tab shows it, `examples` the person's own messages in the medium for a model judge;
+    reference: `reply`, never `text`, which the Judge tab would show), and `recorded/writing-pilot-v1.jsonl`, each arm's draft keyed as the
+    recorded runtime finds it (the JSON list of task and arm). Only tasks with every arm drafted go in, so every pair can be judged."""
+    tasks = db.scalars(select(WritingTask).order_by(WritingTask.id)).all()
+    drafts = _drafts(db, (t.id for t in tasks))
+    arms = (*ARMS, REAL)
+    whole = [t for t in tasks if all((t.id, a) in drafts for a in arms)]
+    if not whole:
+        raise PilotFailed(
+            "There are no drafted pilot tasks yet: draw and draft them first (strata-voice writing pilot draw, draft)."
+        )
+    examples = {m: _references(db, m) for m in {t.medium for t in whole}}
+    items = [
+        {
+            "id": t.key,
+            "input": {"task": t.key, "context": _conversation(t), "examples": examples[t.medium]},
+            "reference": {"reply": t.reply},
+            "tags": {"medium": t.medium},
+        }
+        for t in whole
+    ]
+    outputs = [
+        {"key": json.dumps([t.key, a]), "output": {"text": drafts[(t.id, a)]}} for t in whole for a in arms
+    ]  # json.dumps as the recorded runtime makes the key it looks up: [task, arm] with the default separators
+    dataset = evals_dir / "datasets" / f"{EVAL_DATASET}.jsonl"
+    recorded = evals_dir / "recorded" / f"{EVAL_RECORDED}.jsonl"
+    for path, rows in ((dataset, items), (recorded, outputs)):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows), encoding="utf-8")
+    return Exported(items=len(items), outputs=len(outputs), dataset=str(dataset), recorded=str(recorded))
 
 
 def summary(db: Session) -> PilotSummary:
