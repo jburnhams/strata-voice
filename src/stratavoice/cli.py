@@ -273,6 +273,21 @@ def cmd_writing_pilot(args: argparse.Namespace) -> int:
         cost = f", ${done.cost_usd:.2f}" if done.cost_usd is not None else ""
         print(f"  {done.drafts} draft(s) written, {done.pairs} pair(s) made{cost}")
         return 0
+    if args.step == "embed":
+        from stratavoice.writing import learn
+
+        got = _with_source(learn.embed)
+        print("  added: " + ", ".join(f"{m} {n}" for m, n in got.added.items()) + f"; {got.vectors} vectors in all")
+        return 0
+    if args.step == "learn":
+        from stratavoice.writing import learn
+
+        done = _with_source(learn.learn)
+        print("  tells: " + ", ".join(f"{m} {n}" for m, n in done.tells.items()))
+        print(f"  {done.drafted} imitated, {done.compared} compared")
+        print("  rules: " + ", ".join(f"{m} {n}" for m, n in done.rules.items()))
+        print(f"  {done.drafts} {trial.LEARNT} draft(s) written")
+        return 0
     if args.step == "export":
         if not args.evals:
             print("  give --evals: strata-models' eval folder (its data folder's evals/)", file=sys.stderr)
@@ -361,8 +376,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     we.add_argument("-o", "--out", help="file to write (default: standard output)")
     we.add_argument("--trivial", action="store_true", help="include the trivial rows too")
     we.set_defaults(fn=cmd_writing_export)
-    wp = wsub.add_parser("pilot", help="step 2's pilot: draw the tasks, draft every arm, judge, read the results")
-    wp.add_argument("step", choices=("draw", "draft", "judge", "results", "export"))
+    wp = wsub.add_parser(
+        "pilot",
+        help="step 2's pilot: draw the tasks, draft every arm, judge, read the results; embed and learn: the learnt arm",
+    )
+    wp.add_argument("step", choices=("draw", "draft", "judge", "results", "embed", "learn", "export"))
     wp.add_argument("--model", help="judge: the model judge (default: writing/pilot.py JUDGE_MODEL, another family)")
     wp.add_argument("--json", action="store_true", help="results: as JSON")
     wp.add_argument(

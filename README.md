@@ -54,7 +54,7 @@ For hot-reload frontend work, run `uv run strata-voice serve` in one terminal an
 ```bash
 uv run pytest tests/unit --cov                 # unit tests + coverage (CI gates on fail_under in pyproject.toml)
 uv run pytest tests/integration -n auto        # CLI and HTTP API end to end, with real WAV uploads
-uv run pytest tests/unit --pg                  # the unit suite on a throwaway Postgres (needs Postgres installed)
+uv run pytest tests/unit --pg                  # the unit suite on a throwaway Postgres (needs Postgres and pgvector installed)
 uv run strata-db check                         # the migrations match the models
 scripts/check                                  # the whole gate (strata-check): lockfile, ruff, pyright strict, ty, unit tests + coverage
 cd web && npm run lint                         # Biome, then oxlint with type information
