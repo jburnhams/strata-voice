@@ -38,7 +38,7 @@ from strata_python.db.vectors import nearest
 from strata_python.tasks.progress import report_progress
 
 from stratavoice.models import Writing, WritingDraft, WritingRules, WritingTask, WritingTell, WritingVector
-from stratavoice.writing import pilot, split
+from stratavoice.writing import layout, pilot, split
 
 LEARNT = pilot.LEARNT
 TELLS_PER_MEDIUM = 20
@@ -54,8 +54,9 @@ COMPARE_SYSTEM = """You compare a person's real reply with an imitation of it wr
 the imitation away.
 
 List the differences in how they are written, never in what they say: length, greeting and sign-off or none, \
-punctuation, capital letters, spelling, abbreviations, emoji, line breaks, how direct or warm, formal or casual, \
-typical words or phrases. Write each as the real person's habit, concretely, for example "No greeting, starts with \
+punctuation, capital letters, spelling, abbreviations, emoji, line breaks and blank lines (how the text is spread \
+over lines and paragraphs, and how long its paragraphs are), how direct or warm, formal or casual, typical words or \
+phrases. Write each as the real person's habit, concretely, for example "No greeting, starts with \
 the answer" or "Writes 'ta' rather than 'thanks'". At most six, the most telling first, one per line starting with \
 "- ". Write only the lines; if nothing gives the imitation away, write nothing."""
 
@@ -443,9 +444,11 @@ def model_prompt(
     examples: Sequence[tuple[Writing, str | None]],
     rules: Sequence[str],
     negatives: Sequence[WritingTell],
+    spacing: str = "",
 ) -> str:
     """What the writer is asked for A5: the situation's examples each with what it answered, the medium's rules, the
-    imitations that were told apart, then the same conversation, brief and length every arm gets."""
+    imitations that were told apart, then the same conversation, brief and length every arm gets. `spacing` is the
+    person's measured layout as a target for this length (layout.target): blank lines were a tell (2026-12-01)."""
     parts = [f"The reply is {pilot.MEDIUM_WORDS[task.medium]}."]
     if examples:
         shown = "\n\n".join(
@@ -459,6 +462,8 @@ def model_prompt(
         parts.append(
             "Habits of this person's writing that imitations of them miss:\n\n" + "\n".join(f"- {r}" for r in rules)
         )
+    if spacing:
+        parts.append(f"How this person lays out their writing:\n\n{spacing}")
     if negatives:
         told = "\n\n".join(
             f"<imitation>\n{t.draft}\n</imitation>\nWhat gave it away:\n"
@@ -474,10 +479,60 @@ def model_prompt(
     return "\n\n---\n\n".join(parts)
 
 
+def spacing(db: Session) -> dict[str, layout.Profile]:
+    """Each medium's layout, measured on the same training replies A5's examples come from."""
+    return {
+        m: layout.profile(str(t) for t in db.scalars(select(Writing.text).where(*_training(m)))) for m in pilot.MEDIUMS
+    }
+
+
+class LayoutRow(ApiModel):
+    """One line of `writing pilot layout`: a medium, whose writing (`train`, the person's training replies, or an arm of
+    the pilot's tasks, R being the person's real replies) and its layout."""
+
+    medium: str
+    source: str
+    layout: layout.Profile
+
+
+TRAIN = "train"
+
+
+def layout_report(db: Session) -> list[LayoutRow]:
+    """The person's layout per medium beside every arm's drafts for the pilot's tasks (every length: the tasks' replies
+    are already 10 words or more), so a gap in spacing is a number, not an impression."""
+    trained = spacing(db)
+    drafts: dict[tuple[str, str], list[str]] = {}
+    for medium, arm, text in db.execute(
+        select(WritingTask.medium, WritingDraft.arm, WritingDraft.text).join(
+            WritingTask, WritingTask.id == WritingDraft.task_id
+        )
+    ):
+        drafts.setdefault((str(medium), str(arm)), []).append(str(text))
+    order = [pilot.REAL, *pilot.ARMS, LEARNT]
+    rows: list[LayoutRow] = []
+    for m in pilot.MEDIUMS:
+        rows.append(LayoutRow(medium=m, source=TRAIN, layout=trained[m]))
+        rows += [
+            LayoutRow(medium=m, source=a, layout=layout.profile(drafts[(m, a)], 0)) for a in order if (m, a) in drafts
+        ]
+    return rows
+
+
+def _hash_prompt(prompt: str) -> str:
+    return hashlib.sha256((pilot.DRAFT_SYSTEM + prompt).encode()).hexdigest()
+
+
 def _draft(db: Session, src: Engine, progress: Callable[..., None]) -> int:
-    """A5 for every pilot task that has none, once its medium has rules."""
-    have = {int(t) for t in db.scalars(select(WritingDraft.task_id).where(WritingDraft.arm == LEARNT))}
-    tasks = [t for t in db.scalars(select(WritingTask).order_by(WritingTask.id)) if t.id not in have]
+    """A5 for every pilot task that has none, or whose draft was written from another prompt than A5 asks now (new
+    rules, or the layout target added 2026-12-01): that draft is written again and replaced, once its medium has rules.
+    Jonathan chose to redo A5 in place rather than add an arm, so the eval's A5 candidate names its drafting (strata-
+    models' spec) and verdicts on the old drafts stop counting."""
+    have = {
+        int(t): str(h)
+        for t, h in db.execute(select(WritingDraft.task_id, WritingDraft.prompt_hash).where(WritingDraft.arm == LEARNT))
+    }
+    tasks = list(db.scalars(select(WritingTask).order_by(WritingTask.id)))
     rules = {m: rules_for(db, m) for m in pilot.MEDIUMS}
     missing = sorted({t.medium for t in tasks if rules[t.medium] is None})
     if missing:
@@ -487,6 +542,7 @@ def _draft(db: Session, src: Engine, progress: Callable[..., None]) -> int:
     if not tasks:
         return 0
     ruled = {m: r for m, r in rules.items() if r is not None}
+    profiles = spacing(db)
     negatives: dict[str, list[WritingTell]] = {
         m: list(
             db.scalars(
@@ -508,10 +564,18 @@ def _draft(db: Session, src: Engine, progress: Callable[..., None]) -> int:
         pool = negatives[task.medium]
         told = random.Random(pilot._rank(task.key, LEARNT)).sample(pool, min(NEGATIVES, len(pool)))  # noqa: S311 - a draw, not a secret
         ask = model_prompt(
-            task, [(w, answered.get(w.key)) for w in examples], [str(r["rule"]) for r in json.loads(row.rules)], told
+            task,
+            [(w, answered.get(w.key)) for w in examples],
+            [str(r["rule"]) for r in json.loads(row.rules)],
+            told,
+            layout.target(profiles[task.medium], task.words),
         )
+        if have.get(task.id) == _hash_prompt(ask):
+            continue  # written from this very prompt already
         wanted.append((task, examples, f"{ask}\0rules:{row.id}"))
         db.commit()
+    if not wanted:
+        return 0
     items = [
         {"prompt": ask.split("\0")[0], "system": pilot.DRAFT_SYSTEM, "max_tokens": pilot.MAX_TOKENS}
         for *_, ask in wanted
@@ -530,6 +594,7 @@ def _draft(db: Session, src: Engine, progress: Callable[..., None]) -> int:
             failures.append(f"the writer answered task {task.id} with nothing")
             continue
         prompt, used = ask.split("\0")
+        db.execute(delete(WritingDraft).where(WritingDraft.task_id == task.id, WritingDraft.arm == LEARNT))
         db.add(
             WritingDraft(
                 task_id=task.id,
@@ -537,7 +602,7 @@ def _draft(db: Session, src: Engine, progress: Callable[..., None]) -> int:
                 text=text,
                 examples=" ".join([*(w.key for w in examples), used]),
                 model=got[1],
-                prompt_hash=hashlib.sha256((pilot.DRAFT_SYSTEM + prompt).encode()).hexdigest(),
+                prompt_hash=_hash_prompt(prompt),
                 created=pilot._now(),
             )
         )

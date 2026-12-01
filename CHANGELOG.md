@@ -2,6 +2,16 @@
 
 Newest first, grouped by day. One entry per change, in the same commit or PR as the change.
 
+## 2026-12-01
+
+**strata-voice: A5 copies the person's layout, not only their words (branch `claude/project-thread-l0qkez`)**
+Jonathan: "one of the clues as to if me could be whitespace - i tend to use blank lines a bit more to spread stuff out. can you ensure you're taking that into account?" Measured on the pilot's 20 email tasks: his replies 2.5 blank lines and 11.6 line breaks per 100 words, A5 1.6 and about 8 (A3 to A5 the densest arms), and 2 of A5's 28 learnt rules about layout. The corpus keeps typed blank lines throughout, so the gap was the prompt. He chose to redo A5 in place rather than add an arm.
+- `src/stratavoice/writing/layout.py` **new**: `measure` (line breaks, blank lines between paragraphs, paragraph lengths), `profile` (pieces of 20 words or more: share with a blank line, blank lines and breaks per 100 words, median paragraph), `target` (the habit and what it comes to at a reply's length, as a writer reads it).
+- `src/stratavoice/writing/learn.py`: A5's prompt carries its medium's measured layout (`spacing`); `_draft` writes again, and replaces, any A5 draft whose prompt hash differs from the prompt A5 asks now; `COMPARE_SYSTEM` names blank lines and paragraphing; `layout_report`.
+- `src/stratavoice/cli.py`: `writing pilot layout [--json]`, the person's training replies beside every arm per medium.
+- `tests/unit/test_writing_layout.py` **new**; `tests/unit/test_writing_pilot.py`: the target in A5's prompt, a changed prompt redrafting, the layout command.
+- `docs/written-voice.md`, `AGENTS.md`: the layout, the command, A5 redrafted in place.
+
 ## 2026-11-30
 
 **strata-voice: the pilot's learnt arm, A5 (branch `claude/project-thread-l0qkez`)**

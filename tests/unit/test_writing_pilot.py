@@ -768,11 +768,29 @@ def test_the_learnt_arm_is_drafted_from_tells_rules_and_the_archive_then_exporte
     ]
     assert len(asked) == 3
     assert all("<answered>" in a and "<imitation>" in a and "- Starts with the answer, no greeting" in a for a in asked)
+    # the person's measured layout as a target (blank lines were a tell, 2026-12-01)
+    assert all("How this person lays out their writing" in a and "For a reply of about 17 words" in a for a in asked)
     a5 = db_session.scalars(select(WritingDraft).where(WritingDraft.arm == pilot.LEARNT)).all()
     assert len(a5) == 3
     assert all(d.examples.split()[-1].startswith("rules:") for d in a5)
     again = learn.learn(db_session, writing_source.engine)
-    assert (again.drafted, again.compared, again.drafts) == (0, 0, 0)
+    assert (again.drafted, again.compared, again.drafts) == (0, 0, 0)  # every draft is from the prompt A5 asks now
+    # A5's prompt changes: a new training reply spread over paragraphs moves chat's measured layout, so the chat task's
+    # draft is written again and replaces the old one, and the mail tasks' drafts stay
+    before = {
+        d.task_id: (d.text, d.prompt_hash)
+        for d in db_session.scalars(select(WritingDraft).where(WritingDraft.arm == pilot.LEARNT))
+    }
+    spread = "Sure, Thursday works for me and I can bring the log.\n\nAlso the boiler man came round today and fixed the valve."
+    row(db_session, "chat-direct", "train", spread)
+    assert learn.learn(db_session, writing_source.engine).drafts == 1
+    redone = db_session.scalars(select(WritingDraft).where(WritingDraft.arm == pilot.LEARNT)).all()
+    assert len(redone) == 3
+    chat = {t.id for t in db_session.scalars(select(WritingTask).where(WritingTask.medium == "chat-direct"))}
+    assert {d.task_id for d in redone if d.prompt_hash != before[d.task_id][1]} == chat
+    asked_again = served.jobs[-1]["params"]["prompt"]
+    assert "have at least one blank line" in asked_again
+    assert all(before[d.task_id] == (d.text, d.prompt_hash) for d in redone if d.task_id not in chat)
     assert len(db_session.scalars(select(WritingRules)).all()) == 3  # not made again with nothing new
     # a tell compared by a run that stopped before the rules were made: the next run makes them again from it
     late = WritingTell(
@@ -818,6 +836,14 @@ def test_the_learnt_arm_commands(
     out = capsys.readouterr().out
     assert "6 imitated, 6 compared" in out
     assert f"3 {pilot.LEARNT} draft(s) written" in out
+    assert cli.main(["writing", "pilot", "layout"]) == 0
+    table = capsys.readouterr().out
+    assert "blank/100w" in table
+    assert all(f"{m:<15} train" in table for m in pilot.MEDIUMS)
+    assert f"chat-direct     {pilot.LEARNT}" in table
+    assert cli.main(["writing", "pilot", "layout", "--json"]) == 0
+    rows = json.loads(capsys.readouterr().out)
+    assert {r["source"] for r in rows} >= {"train", pilot.REAL, pilot.LEARNT}
 
 
 def test_each_learning_step_names_what_failed_and_a_rerun_does_only_that(

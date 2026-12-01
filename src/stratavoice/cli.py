@@ -15,7 +15,7 @@ import os
 import shutil
 import sys
 import uuid
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -288,6 +288,24 @@ def cmd_writing_pilot(args: argparse.Namespace) -> int:
         print("  rules: " + ", ".join(f"{m} {n}" for m, n in done.rules.items()))
         print(f"  {done.drafts} {trial.LEARNT} draft(s) written")
         return 0
+    if args.step == "layout":
+        from stratavoice.writing import learn
+
+        with db.session() as s:
+            rows = learn.layout_report(s)
+        if args.json:
+            print(json.dumps([r.model_dump(mode="json") for r in rows], indent=1))
+            return 0
+        print("  medium          source  pieces  with blank line  blank/100w  breaks/100w  paragraph words")
+        for r in rows:
+            p = r.layout
+            pct = "-" if p.with_gap is None else f"{p.with_gap:.0%}"
+            per: Callable[[float | None], str] = lambda v: "-" if v is None else f"{v:.1f}"  # noqa: E731
+            print(
+                f"  {r.medium:<15} {r.source:<7} {p.pieces:>6}  {pct:>15}  {per(p.gaps_per_100):>10}  "
+                f"{per(p.breaks_per_100):>11}  {per(p.paragraph_words):>15}"
+            )
+        return 0
     if args.step == "export":
         if not args.evals:
             print("  give --evals: strata-models' eval folder (its data folder's evals/)", file=sys.stderr)
@@ -380,9 +398,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         "pilot",
         help="step 2's pilot: draw the tasks, draft every arm, judge, read the results; embed and learn: the learnt arm",
     )
-    wp.add_argument("step", choices=("draw", "draft", "judge", "results", "embed", "learn", "export"))
+    wp.add_argument("step", choices=("draw", "draft", "judge", "results", "embed", "learn", "layout", "export"))
     wp.add_argument("--model", help="judge: the model judge (default: writing/pilot.py JUDGE_MODEL, another family)")
-    wp.add_argument("--json", action="store_true", help="results: as JSON")
+    wp.add_argument("--json", action="store_true", help="results, layout: as JSON")
     wp.add_argument(
         "--evals", help="export: strata-models' eval folder (its data folder's evals/), where the dataset and drafts go"
     )
