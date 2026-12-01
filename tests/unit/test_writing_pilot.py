@@ -775,12 +775,22 @@ def test_the_learnt_arm_is_drafted_from_tells_rules_and_the_archive_then_exporte
     assert all(d.examples.split()[-1].startswith("rules:") for d in a5)
     again = learn.learn(db_session, writing_source.engine)
     assert (again.drafted, again.compared, again.drafts) == (0, 0, 0)  # every draft is from the prompt A5 asks now
-    # A5's prompt changes (here its layout target): each draft is written again and replaces the old one
-    monkeypatch.setattr(learn.layout, "target", lambda p, words: f"Spread out over {words} words.")
-    assert learn.learn(db_session, writing_source.engine).drafts == 3
+    # A5's prompt changes: a new training reply spread over paragraphs moves chat's measured layout, so the chat task's
+    # draft is written again and replaces the old one, and the mail tasks' drafts stay
+    before = {
+        d.task_id: (d.text, d.prompt_hash)
+        for d in db_session.scalars(select(WritingDraft).where(WritingDraft.arm == pilot.LEARNT))
+    }
+    spread = "Sure, Thursday works for me and I can bring the log.\n\nAlso the boiler man came round today and fixed the valve."
+    row(db_session, "chat-direct", "train", spread)
+    assert learn.learn(db_session, writing_source.engine).drafts == 1
     redone = db_session.scalars(select(WritingDraft).where(WritingDraft.arm == pilot.LEARNT)).all()
     assert len(redone) == 3
-    assert all("Spread out over 17 words." in j["params"]["prompt"] for j in served.jobs[-3:])
+    chat = {t.id for t in db_session.scalars(select(WritingTask).where(WritingTask.medium == "chat-direct"))}
+    assert {d.task_id for d in redone if d.prompt_hash != before[d.task_id][1]} == chat
+    asked_again = served.jobs[-1]["params"]["prompt"]
+    assert "have at least one blank line" in asked_again
+    assert all(before[d.task_id] == (d.text, d.prompt_hash) for d in redone if d.task_id not in chat)
     assert len(db_session.scalars(select(WritingRules)).all()) == 3  # not made again with nothing new
     # a tell compared by a run that stopped before the rules were made: the next run makes them again from it
     late = WritingTell(
