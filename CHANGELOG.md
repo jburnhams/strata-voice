@@ -19,6 +19,13 @@ Jonathan: "take either finished text to tweak, or a prompt and source material, 
 - `src/stratavoice/server/mcp_tools.py` **new**: the writer as an MCP server at `/mcp` through strata-python's `McpServer` (`tweak_text`, `write_text`, `list_writing_modes`, one text block each, errors as `isError` sentences); mounted in `server/app.py`. The HTTP API is the same `compose` route. `pyproject.toml`, `uv.lock`: strata-python `>=0.4,<0.5` (0.4.0 has `mcp`; 0.3.0 had no breaking line in its changelog). `tests/unit/test_writing_compose.py`: the tools over JSON-RPC.
 - Companion: strata-python PR for `clients.models.embed_text` (the batching loop `learn._vectors` carries); switch to it once released. A copy-to-clipboard button is raised as a strata-react issue; the screen uses an `AsyncButton` meanwhile.
 
+**strata-voice: publish verified studio takes to strata-models' shared voice store (branch `feat/voice-store-exemplars`)**
+Stage 4C of the audio decomposition and speaker identification pipeline: studio takes judged `good` in `strata-voice` can now seed verified voice exemplars in `strata-models`' shared voice store (`/api/voices/...`), enabling cross-app speaker identification in `strata-reels`.
+- `src/stratavoice/exemplars.py` **new**: `select_studio_exemplars`, `publish_exemplars` (materialises take metadata and releases the DB read transaction before making remote HTTP calls; idempotent on `ref='take:<id>'`).
+- `src/stratavoice/cli.py`: `publish-voices --identity-id ID [--limit N] [--model KEY] [--json]`.
+- `tests/unit/test_exemplars.py` **new**: real-HTTP loopback `http_server` tests covering clip enrollment, confirmation batching, empty selection, and the CLI command.
+- `README.md`, `CHANGELOG.md`.
+
 ## 2026-12-01
 
 **strata-voice: A5 copies the person's layout, not only their words (branch `claude/project-thread-l0qkez`)**
