@@ -66,8 +66,9 @@ SEED = "pilot-2026-11-29"  # every draw below is a hash of this and a key: the s
 # `LONG_MIN_WORDS` or more in the media of `LONG_FROM`, whose examples, tells, rules and layout come from long pieces
 # too, because what is learnt from a two-line reply does not carry over to paragraphs. A long task's `medium` names the
 # medium it was written in (`long:email-work`), so the writer is told what it is writing; `group` reads the four.
-# Reddit comments are examples only: its export keeps no post or parent comment, and Reddit refuses to serve them to a
-# script, so a comment has nothing to answer and is never a task.
+# Forum (Reddit) comments are tasks without a conversation: the export keeps no post or parent comment, and Reddit
+# refuses them to a script, so (Jonathan, 2026-12-02) the writer gets the brief of what was written and is asked for it
+# in the person's style. A long draw takes its media in turn, so every one of them has tasks.
 SHORT = ("email-work", "email-personal", "chat-direct")
 LONG = "long"
 LONG_FROM = ("email-work", "email-personal", "chat-direct", "forum")
@@ -113,7 +114,10 @@ MEDIUM_WORDS = {
     "email-work": "an email to a colleague or someone they work with",
     "email-personal": "a personal email",
     "chat-direct": "a chat message to one person (WhatsApp, Messenger, Google Chat or text)",
+    "forum": "a comment on a forum (Reddit)",
 }
+# Media whose writing answers something that is not kept: a reply in them is a task (or a tell) on its brief alone.
+UNANSWERED = frozenset({"forum"})
 
 
 def group(medium: str) -> str:
@@ -415,6 +419,30 @@ def contexts(src: Engine, rows: Sequence[Writing]) -> dict[str, list[Turn]]:
     return out
 
 
+def drawable(src: Engine, rows: Sequence[Writing]) -> dict[str, list[Turn]]:
+    """What each row that may be a task or a tell answered (`contexts`), and every row of an `UNANSWERED` medium with
+    nothing before it."""
+    found = contexts(src, rows)
+    return found | {w.key: [] for w in rows if w.medium in UNANSWERED and w.key not in found}
+
+
+def by_turns(rows: Sequence[Writing], rank: Callable[[Writing], str]) -> list[Writing]:
+    """`rows` ordered by `rank` within each medium, the media taken in turn: a draw over several media (`LONG`) gets
+    some of each, not most of the biggest."""
+    each: dict[str, list[Writing]] = defaultdict(list)
+    for w in sorted(rows, key=rank):
+        each[w.medium].append(w)
+    queues = [each[m] for m in sorted(each)]
+    return [q[i] for i in range(max(map(len, queues), default=0)) for q in queues if i < len(q)]
+
+
+def query_text(context: str, brief: str) -> str:
+    """What a task's or tell's examples are chosen by: the message it answered, or its brief when it answers nothing
+    kept (`UNANSWERED`)."""
+    turns = json.loads(context)
+    return str(turns[-1][1]) if turns else brief
+
+
 def _counts(db: Session) -> dict[str, int]:
     rows = db.execute(select(WritingTask.medium, func.count()).group_by(WritingTask.medium)).all()
     have: dict[str, int] = defaultdict(int)
@@ -475,13 +503,13 @@ def _draw(db: Session, src: Engine, progress: Callable[..., None]) -> Drawn:
                 .where(of_group(WritingTask.medium, medium))
             )
         }
-        ordered = sorted(rows, key=lambda w: _rank(w.key))
+        ordered = by_turns(rows, lambda w: _rank(w.key))
         progress(0, None, f"Drawing {need} {medium} tasks from {len(ordered)} replies", "draw")
         for i in range(0, len(ordered), 4 * PER_MEDIUM):
             if need <= 0:
                 break
             batch = [w for w in ordered[i : i + 4 * PER_MEDIUM] if w.group_key not in used]
-            found = contexts(src, batch)
+            found = drawable(src, batch)
             for w in batch:
                 if need <= 0:
                     break
@@ -608,6 +636,8 @@ def _long(db: Session, medium: str) -> list[Writing]:
 def _conversation(task: WritingTask) -> str:
     turns = [Turn(who=str(w), text=str(t)) for w, t in json.loads(task.context)]
     said = "\n\n".join(f"{'You' if t.who == 'me' else 'Them'}: {t.text}" for t in turns)
+    if not turns:  # a forum comment: what it answered is not kept, so the brief is all there is
+        said = "Not known: write it from the brief, as the person would post it."
     head = f"Subject: {task.subject}\n\n" if task.subject and form(task.medium).startswith("email") else ""
     return head + said
 
@@ -671,7 +701,7 @@ def _draft(db: Session, src: Engine, progress: Callable[..., None]) -> Drafted:
     pools: dict[str, _Pool] = {}
     progress(0, len(todo), f"Choosing the examples for {len(todo)} tasks", "draft")
     db.commit()
-    queries = _embed([json.loads(t.context)[-1][1] for t in todo]) if todo else []
+    queries = _embed([query_text(t.context, t.brief) for t in todo]) if todo else []
     wanted: list[tuple[WritingTask, str, list[Writing] | None, str]] = []
     for task, query in zip(todo, queries, strict=True):
         medium = group(task.medium)

@@ -235,13 +235,13 @@ def _draw(db: Session, src: Engine, progress: Callable[..., None]) -> dict[str, 
             )
         ).all()
         used = {str(g) for g in db.scalars(select(Writing.group_key).join(WritingTell, WritingTell.key == Writing.key))}
-        ordered = sorted(rows, key=lambda w: pilot._rank(w.key, "tell"))
+        ordered = pilot.by_turns(rows, lambda w: pilot._rank(w.key, "tell"))
         progress(0, need, f"Drawing {need} {medium} replies to learn from", "learn")
         for i in range(0, len(ordered), 4 * TELLS_PER_MEDIUM):
             if need <= 0:
                 break
             batch = [w for w in ordered[i : i + 4 * TELLS_PER_MEDIUM] if w.group_key not in used]
-            found = pilot.contexts(src, batch)
+            found = pilot.drawable(src, batch)
             for w in batch:
                 if need <= 0:
                     break
@@ -286,8 +286,8 @@ def _as_task(tell: WritingTell) -> WritingTask:
     )
 
 
-def _queries(contexts: Sequence[str]) -> list[list[float]]:
-    return _vectors([json.loads(c)[-1][1] for c in contexts])[0] if contexts else []
+def _queries(rows: Sequence[WritingTask] | Sequence[WritingTell]) -> list[list[float]]:
+    return _vectors([pilot.query_text(r.context, r.brief) for r in rows])[0] if rows else []
 
 
 def _imitate(db: Session, progress: Callable[..., None]) -> int:
@@ -300,7 +300,7 @@ def _imitate(db: Session, progress: Callable[..., None]) -> int:
         for k, g in db.execute(select(Writing.key, Writing.group_key).where(Writing.key.in_([t.key for t in todo])))
     }
     db.commit()
-    queries = _queries([t.context for t in todo])
+    queries = _queries(todo)
     shown = [
         situation(db, pilot.group(t.medium), t.recipient, q, pilot.EXAMPLES, frozenset({groups.get(t.key, "")}))
         for t, q in zip(todo, queries, strict=True)
@@ -568,7 +568,7 @@ def _draft(db: Session, src: Engine, progress: Callable[..., None]) -> int:
         for m in pilot.MEDIUMS
     }
     db.commit()
-    queries = _queries([t.context for t in tasks])
+    queries = _queries(tasks)
     wanted: list[tuple[WritingTask, list[Writing], str]] = []
     for n, (task, query) in enumerate(zip(tasks, queries, strict=True)):
         progress(n, len(tasks), f"Choosing the examples for {len(tasks)} tasks", "learn")

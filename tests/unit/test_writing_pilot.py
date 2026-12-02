@@ -925,7 +925,7 @@ def test_long_replies_are_their_own_medium_learnt_from_long_pieces_only(
     db_session: Session, writing_source: Source, served: FakeModels, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     monkeypatch.setattr(pilot, "MEDIUMS", (pilot.LONG,))
-    monkeypatch.setattr(pilot, "PER_MEDIUM", 2)
+    monkeypatch.setattr(pilot, "PER_MEDIUM", 3)
     monkeypatch.setattr(learn, "TELLS_PER_MEDIUM", 2)
     src = writing_source
     for medium in ("email-personal", "chat-direct"):
@@ -942,11 +942,12 @@ def test_long_replies_are_their_own_medium_learnt_from_long_pieces_only(
     db_session.commit()
 
     drawn = pilot.draw(db_session, src.engine)
-    assert drawn.tasks == {pilot.LONG: 2}
+    assert drawn.tasks == {pilot.LONG: 3}
     tasks = db_session.scalars(select(WritingTask).order_by(WritingTask.id)).all()
-    assert {t.medium for t in tasks} == {"long:email-personal", "long:chat-direct"}
+    assert {t.medium for t in tasks} == {"long:email-personal", "long:chat-direct", "long:forum"}  # each medium in turn
     assert all(t.words >= pilot.LONG_MIN_WORDS for t in tasks)
-    assert forum[0].key not in {t.key for t in tasks}  # nothing to answer
+    (post,) = [t for t in tasks if t.key == forum[0].key]
+    assert post.context == "[]"  # what it answered is not kept: the brief is all the writer gets
 
     pilot.draft(db_session, src.engine)
     rows = {w.key: w for w in db_session.scalars(select(Writing))}
@@ -958,13 +959,14 @@ def test_long_replies_are_their_own_medium_learnt_from_long_pieces_only(
     asks = [j["params"]["prompt"] for j in served.jobs if j["params"].get("system") == pilot.DRAFT_SYSTEM]
     assert any("a personal email, a longer one: a few paragraphs" in a for a in asks)
     assert any("Subject: Tickets" in a for a in asks)  # a long mail keeps its subject
+    assert any("a comment on a forum (Reddit), a longer one" in a and "Not known: write it from the brief" in a for a in asks)
     assert {r.medium for r in pilot.results(db_session)} == {None, pilot.LONG}
 
     learn.embed(db_session, src.engine)
     done = learn.learn(db_session, src.engine)
     assert done.tells == {pilot.LONG: 2}
     assert done.rules == {pilot.LONG: 1}
-    assert done.drafts == 2
+    assert done.drafts == 3
     tells = db_session.scalars(select(WritingTell)).all()
     assert all(t.medium.startswith("long:") and t.words >= pilot.LONG_MIN_WORDS for t in tells)
     assert learn.rules_for(db_session, pilot.LONG) is not None
@@ -973,11 +975,12 @@ def test_long_replies_are_their_own_medium_learnt_from_long_pieces_only(
     assert {r.medium for r in learn.layout_report(db_session)} == {pilot.LONG}
 
     out = pilot.export(db_session, tmp_path)
-    assert out.outputs == 2 * (len(pilot.ARMS) + 2)
+    assert out.outputs == 3 * (len(pilot.ARMS) + 2)
     items = [json.loads(line) for line in (tmp_path / "datasets" / "writing-pilot.jsonl").read_text().splitlines()]
     assert {(it["tags"]["medium"], it["tags"]["form"]) for it in items} == {
         (pilot.LONG, "email-personal"),
         (pilot.LONG, "chat-direct"),
+        (pilot.LONG, "forum"),
     }
 
 
@@ -986,3 +989,5 @@ def test_a_medium_is_read_as_its_group_and_its_form() -> None:
     assert (pilot.group("chat-direct"), pilot.form("chat-direct")) == ("chat-direct", "chat-direct")
     assert pilot.task_words(pilot.LONG) == (pilot.LONG_MIN_WORDS, pilot.LONG_MAX_WORDS)
     assert pilot.describe("chat-direct") == pilot.MEDIUM_WORDS["chat-direct"]
+    assert pilot.query_text("[]", "- the brief") == "- the brief"
+    assert pilot.query_text('[["them", "Boiler?"]]', "- the brief") == "Boiler?"
