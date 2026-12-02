@@ -199,15 +199,16 @@ def situation(
     return (same + rest)[:k]
 
 
-def learn(db: Session, src: Engine, progress: Callable[..., None] = report_progress) -> Learnt:
+def learn(db: Session, src: Engine, progress: Callable[..., None] = report_progress, redraft: bool = False) -> Learnt:
     """Every missing part, in order: the tells drawn, imitated and compared, each medium's rules made again when a tell
-    was compared since, then A5 for every pilot task that lacks it. Each part commits as it goes."""
+    was compared since, then A5 for every pilot task that lacks it (with `redraft`, also every A5 draft written from
+    another prompt than A5 asks now). Each part commits as it goes."""
     with pilot._between_calls(db):
         tells = _draw(db, src, progress)
         drafted = _imitate(db, progress)
         compared = _compare(db, progress)
         rules = _rules(db)
-        drafts = _draft(db, src, progress)
+        drafts = _draft(db, src, progress, redraft)
     return Learnt(tells=tells, drafted=drafted, compared=compared, rules=rules, drafts=drafts)
 
 
@@ -533,11 +534,12 @@ def _hash_prompt(prompt: str) -> str:
     return hashlib.sha256((pilot.DRAFT_SYSTEM + prompt).encode()).hexdigest()
 
 
-def _draft(db: Session, src: Engine, progress: Callable[..., None]) -> int:
-    """A5 for every pilot task that has none, or whose draft was written from another prompt than A5 asks now (new
-    rules, or the layout target added 2026-12-01): that draft is written again and replaced, once its medium has rules.
-    Jonathan chose to redo A5 in place rather than add an arm, so the eval's A5 candidate names its drafting (strata-
-    models' spec) and verdicts on the old drafts stop counting."""
+def _draft(db: Session, src: Engine, progress: Callable[..., None], redraft: bool = False) -> int:
+    """A5 for every pilot task that has none, and with `redraft` every one whose draft was written from another prompt
+    than A5 asks now (new rules, or the layout target added 2026-12-01): that draft is written again and replaced, once
+    its medium has rules. Jonathan chose to redo A5 in place rather than add an arm, so the eval's A5 candidate names its
+    drafting (strata-models' spec) and verdicts on the old drafts stop counting: a redraft is asked for, never a side
+    effect of a rebuild that brought in more training writing (the split by share, 2026-12-02, did)."""
     have = {
         int(t): str(h)
         for t, h in db.execute(select(WritingDraft.task_id, WritingDraft.prompt_hash).where(WritingDraft.arm == LEARNT))
@@ -571,6 +573,8 @@ def _draft(db: Session, src: Engine, progress: Callable[..., None]) -> int:
     queries = _queries(tasks)
     wanted: list[tuple[WritingTask, list[Writing], str]] = []
     for n, (task, query) in enumerate(zip(tasks, queries, strict=True)):
+        if task.id in have and not redraft:
+            continue  # drafted already: kept until a redraft is asked for
         progress(n, len(tasks), f"Choosing the examples for {len(tasks)} tasks", "learn")
         medium = pilot.group(task.medium)
         examples = situation(db, medium, task.recipient, query, WIDE)

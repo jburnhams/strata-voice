@@ -789,7 +789,8 @@ def test_the_learnt_arm_is_drafted_from_tells_rules_and_the_archive_then_exporte
     }
     spread = "Sure, Thursday works for me and I can bring the log.\n\nAlso the boiler man came round today and fixed the valve."
     row(db_session, "chat-direct", "train", spread)
-    assert learn.learn(db_session, writing_source.engine).drafts == 1
+    assert learn.learn(db_session, writing_source.engine).drafts == 0  # kept until a redraft is asked for
+    assert learn.learn(db_session, writing_source.engine, redraft=True).drafts == 1
     redone = db_session.scalars(select(WritingDraft).where(WritingDraft.arm == pilot.LEARNT)).all()
     assert len(redone) == 3
     chat = {t.id for t in db_session.scalars(select(WritingTask).where(WritingTask.medium == "chat-direct"))}

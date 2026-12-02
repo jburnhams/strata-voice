@@ -10,6 +10,7 @@ writes it as JSON lines."""
 
 import argparse
 import datetime
+import functools
 import json
 import os
 import shutil
@@ -203,7 +204,7 @@ def cmd_writing_build(args: argparse.Namespace) -> int:
         f"  read {done.read} rows; {done.rows} kept ({done.joined} chat lines joined into others), {done.trivial} "
         f"trivial, {done.duplicates} copies, {done.leaks} with a quote left in, {done.signatures} signature(s) learnt"
     )
-    print(f"  split: {splits}; sealed from {done.cutoff:%Y-%m-%d}")
+    print(f"  split: {splits}")
     return 0
 
 
@@ -282,7 +283,7 @@ def cmd_writing_pilot(args: argparse.Namespace) -> int:
     if args.step == "learn":
         from stratavoice.writing import learn
 
-        done = _with_source(learn.learn)
+        done = _with_source(functools.partial(learn.learn, redraft=args.redraft))
         print("  tells: " + ", ".join(f"{m} {n}" for m, n in done.tells.items()))
         print(f"  {done.drafted} imitated, {done.compared} compared")
         print("  rules: " + ", ".join(f"{m} {n}" for m, n in done.rules.items()))
@@ -401,6 +402,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     wp.add_argument("step", choices=("draw", "draft", "judge", "results", "embed", "learn", "layout", "export"))
     wp.add_argument("--model", help="judge: the model judge (default: writing/pilot.py JUDGE_MODEL, another family)")
     wp.add_argument("--json", action="store_true", help="results, layout: as JSON")
+    wp.add_argument(
+        "--redraft",
+        action="store_true",
+        help="learn: write again every A5 draft whose prompt is not the one A5 asks now",
+    )
     wp.add_argument(
         "--evals", help="export: strata-models' eval folder (its data folder's evals/), where the dataset and drafts go"
     )

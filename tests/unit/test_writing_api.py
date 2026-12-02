@@ -68,7 +68,7 @@ def test_the_writing_commands(
     assert cli.main(["writing", "build"]) == 0
     out = capsys.readouterr().out
     assert "read 3 rows; 3 kept" in out
-    assert "sealed from 2019-01-03" in out
+    assert "  split: " in out  # the shares are drawn with a fresh seed
     assert cli.main(["writing", "corpus"]) == 0
     out = capsys.readouterr().out
     assert "chat-direct" in out

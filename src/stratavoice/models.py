@@ -202,10 +202,11 @@ class Writing(Base):
 
 class WritingSplit(Base):
     """The split of the writing into train, dev and sealed, frozen the first time the corpus is built and never
-    changed by a rebuild (writing/split.py): `cutoff` (everything from then on is sealed, a year before the newest
-    message at freezing), the `seed` the dev share and the held-out recipients are drawn with, and those recipients
-    (`holdout`, space-separated keys). A new message brought in later is placed by the same rule, so the sealed set
-    can only grow. Only one row: a second split would make every earlier experiment's sealed set leak."""
+    changed by a rebuild (writing/split.py): `cutoff` (threads from then on take the sealed share; the oldest row for
+    a split frozen since 2026-12-02, a year before the newest message for one frozen by date before), the `seed` the
+    dev and sealed shares and the held-out recipients are drawn with, and those recipients (`holdout`, space-separated
+    keys). A new message brought in later is placed by the same rule. Only one row: a second split would make every
+    earlier experiment's sealed set leak."""
 
     __tablename__ = "writing_splits"
 
