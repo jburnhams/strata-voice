@@ -21,7 +21,7 @@ from typing import TYPE_CHECKING, Any
 
 from strata_python import cli as shared
 
-from stratavoice import __version__, coverage, db, ingest, models, phonemes, pilot, settings, studio, writer
+from stratavoice import __version__, coverage, db, exemplars, ingest, models, phonemes, pilot, settings, studio, writer
 
 if TYPE_CHECKING:
     from fastapi import FastAPI
@@ -342,6 +342,30 @@ def cmd_writing_pilot(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_publish_voices(args: argparse.Namespace) -> int:
+    with db.session() as s:
+        summary = exemplars.publish_exemplars(s, identity_id=args.identity_id, limit=args.limit, model=args.model)
+    if args.json:
+        print(
+            json.dumps(
+                {
+                    "identity_id": summary.identity_id,
+                    "published": summary.published,
+                    "skipped": summary.skipped,
+                    "batch_id": summary.batch_id,
+                    "clip_ids": summary.clip_ids,
+                },
+                indent=1,
+            )
+        )
+        return 0
+    print(
+        f"  published {summary.published} studio take(s) for identity #{summary.identity_id}"
+        f" (skipped {summary.skipped}, batch {summary.batch_id})"
+    )
+    return 0
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="strata-voice")
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -383,6 +407,15 @@ def main(argv: Sequence[str] | None = None) -> int:
     ig = sub.add_parser("ingest", help="bring in found recordings (any format): level, transcribe, cut, judge, keep")
     ig.add_argument("files", nargs="+", metavar="FILE")
     ig.set_defaults(fn=cmd_ingest)
+    pv = sub.add_parser(
+        "publish-voices",
+        help="publish clean studio takes as verified voice exemplars in strata-models' shared voice store",
+    )
+    pv.add_argument("--identity-id", type=int, required=True, help="strata-models identity id for this speaker")
+    pv.add_argument("--limit", type=int, default=exemplars.DEFAULT_LIMIT)
+    pv.add_argument("--model", help="speaker-embedding model key (default: service role default)")
+    pv.add_argument("--json", action="store_true")
+    pv.set_defaults(fn=cmd_publish_voices)
     wr = sub.add_parser("writing", help="the written voice: what you wrote, cleaned and split (writing build first)")
     wsub = wr.add_subparsers(dest="writing", required=True)
     wb = wsub.add_parser("build", help="rebuild it from strata-takeout's views (the split stays as first frozen)")
