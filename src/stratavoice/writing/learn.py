@@ -28,6 +28,7 @@ import hashlib
 import json
 import random
 import re
+from collections import defaultdict
 from collections.abc import Callable, Sequence
 from typing import Any
 
@@ -42,6 +43,8 @@ from stratavoice.writing import layout, pilot, split
 
 LEARNT = pilot.LEARNT
 TELLS_PER_MEDIUM = 20
+# What the rules are told the long medium's messages are (`pilot.LONG`): its tells come from several media.
+LONG_KIND = "the person's longer pieces (100 words or more): emails and chat messages of a few paragraphs"
 WIDE = 20  # examples A5 is shown (A3 has pilot.EXAMPLES): the archive is searched, so more can be close
 SAME_RECIPIENT = 15  # at most this many of them to the same person, so the rest show the person with others
 NEGATIVES = 2
@@ -107,7 +110,7 @@ def _vectors(texts: Sequence[str]) -> tuple[list[list[float]], str]:
 
 def _training(medium: str) -> list[Any]:
     return [
-        Writing.medium == medium,
+        *pilot.in_medium(medium),
         Writing.split == split.TRAIN,
         Writing.words >= pilot.EXAMPLE_MIN_WORDS,
         *pilot._usable(),
@@ -126,8 +129,10 @@ def _embed(db: Session, src: Engine, progress: Callable[..., None]) -> Embedded:
         (str(k), str(c)): str(h)
         for k, c, h in db.execute(select(WritingVector.key, WritingVector.kind, WritingVector.text_hash))
     }
-    added: dict[str, int] = dict.fromkeys(pilot.MEDIUMS, 0)
-    for medium in pilot.MEDIUMS:
+    # The short media only: a long piece is a row of one of them, embedded already, and a forum comment has nothing
+    # it answered to search by (the situation arm's whole use of these vectors).
+    added: dict[str, int] = dict.fromkeys(pilot.SHORT, 0)
+    for medium in pilot.SHORT:
         rows = db.scalars(select(Writing).where(*_training(medium)).order_by(Writing.at.desc(), Writing.key)).all()
         db.commit()
         for i in range(0, len(rows), EMBED_ROWS):
@@ -174,7 +179,8 @@ def situation(
     # Every filter goes into the search itself, so the nearest `k` are the nearest that may be chosen: filtered after
     # the limit, a tell whose own thread held the nearest few would be imitated with no examples at all.
     near = select(WritingVector).join(Writing, Writing.key == WritingVector.key)
-    where = [WritingVector.kind == ANSWERED, WritingVector.medium == medium, *_training(medium)]
+    sources = pilot.LONG_FROM if medium == pilot.LONG else (medium,)
+    where = [WritingVector.kind == ANSWERED, WritingVector.medium.in_(sources), *_training(medium)]
     if skip:
         where.append(Writing.group_key.not_in(skip))
 
@@ -206,10 +212,10 @@ def learn(db: Session, src: Engine, progress: Callable[..., None] = report_progr
 
 
 def _counts(db: Session) -> dict[str, int]:
-    have = {
-        str(m): int(n) for m, n in db.execute(select(WritingTell.medium, func.count()).group_by(WritingTell.medium))
-    }
-    return {m: have.get(m, 0) for m in pilot.MEDIUMS}
+    have: dict[str, int] = defaultdict(int)
+    for m, n in db.execute(select(WritingTell.medium, func.count()).group_by(WritingTell.medium)):
+        have[pilot.group(str(m))] += int(n)
+    return {m: have[m] for m in pilot.MEDIUMS}
 
 
 def _draw(db: Session, src: Engine, progress: Callable[..., None]) -> dict[str, int]:
@@ -221,9 +227,10 @@ def _draw(db: Session, src: Engine, progress: Callable[..., None]) -> dict[str, 
             continue
         rows = db.scalars(
             select(Writing).where(
-                Writing.medium == medium,
+                *pilot.in_medium(medium),
                 Writing.split == split.TRAIN,
-                Writing.words.between(pilot.MIN_WORDS, pilot.MAX_WORDS),
+                Writing.words.between(*pilot.task_words(medium)),
+                Writing.key.not_in(select(WritingTell.key)),  # a reply is one tell, whichever medium drew it
                 *pilot._usable(),
             )
         ).all()
@@ -247,7 +254,7 @@ def _draw(db: Session, src: Engine, progress: Callable[..., None]) -> dict[str, 
                 db.add(
                     WritingTell(
                         key=w.key,
-                        medium=medium,
+                        medium=f"{pilot.LONG}:{w.medium}" if medium == pilot.LONG else medium,
                         recipient=w.recipient,
                         subject=w.subject,
                         context=json.dumps([[t.who, t.text] for t in found[w.key]]),
@@ -295,7 +302,7 @@ def _imitate(db: Session, progress: Callable[..., None]) -> int:
     db.commit()
     queries = _queries([t.context for t in todo])
     shown = [
-        situation(db, t.medium, t.recipient, q, pilot.EXAMPLES, frozenset({groups.get(t.key, "")}))
+        situation(db, pilot.group(t.medium), t.recipient, q, pilot.EXAMPLES, frozenset({groups.get(t.key, "")}))
         for t, q in zip(todo, queries, strict=True)
     ]
     db.commit()
@@ -404,7 +411,9 @@ def _rules(db: Session) -> dict[str, int]:
             db.scalars(
                 select(WritingTell)
                 .where(
-                    WritingTell.medium == medium, WritingTell.differences.is_not(None), WritingTell.differences != ""
+                    pilot.of_group(WritingTell.medium, medium),
+                    WritingTell.differences.is_not(None),
+                    WritingTell.differences != "",
                 )
                 .order_by(WritingTell.id)
             )
@@ -417,7 +426,8 @@ def _rules(db: Session) -> dict[str, int]:
             for i, t in enumerate(tells, 1)
             if t.differences
         )
-        ask = f"The messages are {pilot.MEDIUM_WORDS[medium]}s.\n\nThe notes:\n\n{notes}"
+        kind = LONG_KIND if medium == pilot.LONG else f"{pilot.MEDIUM_WORDS[medium]}s"
+        ask = f"The messages are {kind}.\n\nThe notes:\n\n{notes}"
         db.commit()
         result, model = pilot._call(
             pilot.WRITE,
@@ -449,7 +459,7 @@ def model_prompt(
     """What the writer is asked for A5: the situation's examples each with what it answered, the medium's rules, the
     imitations that were told apart, then the same conversation, brief and length every arm gets. `spacing` is the
     person's measured layout as a target for this length (layout.target): blank lines were a tell (2026-12-01)."""
-    parts = [f"The reply is {pilot.MEDIUM_WORDS[task.medium]}."]
+    parts = [f"The reply is {pilot.describe(task.medium)}."]
     if examples:
         shown = "\n\n".join(
             "<example>\n"
@@ -508,7 +518,7 @@ def layout_report(db: Session) -> list[LayoutRow]:
             WritingTask, WritingTask.id == WritingDraft.task_id
         )
     ):
-        drafts.setdefault((str(medium), str(arm)), []).append(str(text))
+        drafts.setdefault((pilot.group(str(medium)), str(arm)), []).append(str(text))
     order = [pilot.REAL, *pilot.ARMS, LEARNT]
     rows: list[LayoutRow] = []
     for m in pilot.MEDIUMS:
@@ -534,7 +544,7 @@ def _draft(db: Session, src: Engine, progress: Callable[..., None]) -> int:
     }
     tasks = list(db.scalars(select(WritingTask).order_by(WritingTask.id)))
     rules = {m: rules_for(db, m) for m in pilot.MEDIUMS}
-    missing = sorted({t.medium for t in tasks if rules[t.medium] is None})
+    missing = sorted({pilot.group(t.medium) for t in tasks if rules[pilot.group(t.medium)] is None})
     if missing:
         raise pilot.PilotFailed(
             f"There are no rules for {', '.join(missing)} yet: too few tells were compared to learn from."
@@ -547,7 +557,11 @@ def _draft(db: Session, src: Engine, progress: Callable[..., None]) -> int:
         m: list(
             db.scalars(
                 select(WritingTell)
-                .where(WritingTell.medium == m, WritingTell.differences.is_not(None), WritingTell.differences != "")
+                .where(
+                    pilot.of_group(WritingTell.medium, m),
+                    WritingTell.differences.is_not(None),
+                    WritingTell.differences != "",
+                )
                 .order_by(WritingTell.key)
             )
         )
@@ -558,17 +572,18 @@ def _draft(db: Session, src: Engine, progress: Callable[..., None]) -> int:
     wanted: list[tuple[WritingTask, list[Writing], str]] = []
     for n, (task, query) in enumerate(zip(tasks, queries, strict=True)):
         progress(n, len(tasks), f"Choosing the examples for {len(tasks)} tasks", "learn")
-        examples = situation(db, task.medium, task.recipient, query, WIDE)
+        medium = pilot.group(task.medium)
+        examples = situation(db, medium, task.recipient, query, WIDE)
         answered = {k: turns[-1].text for k, turns in pilot.contexts(src, examples).items()}
-        row = ruled[task.medium]
-        pool = negatives[task.medium]
+        row = ruled[medium]
+        pool = negatives[medium]
         told = random.Random(pilot._rank(task.key, LEARNT)).sample(pool, min(NEGATIVES, len(pool)))  # noqa: S311 - a draw, not a secret
         ask = model_prompt(
             task,
             [(w, answered.get(w.key)) for w in examples],
             [str(r["rule"]) for r in json.loads(row.rules)],
             told,
-            layout.target(profiles[task.medium], task.words),
+            layout.target(profiles[medium], task.words),
         )
         if have.get(task.id) == _hash_prompt(ask):
             continue  # written from this very prompt already

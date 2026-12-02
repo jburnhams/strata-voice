@@ -166,10 +166,13 @@ const mediumNames: Record<string, string> = {
   forum: 'Forum posts and comments',
   review: 'Reviews',
   prompt: 'Prompts to assistants',
+  long: 'Long replies',
 }
 
-/** A medium in words; one this build does not know (from a newer server) shows as the server names it. */
-export const mediumName = (medium: string) => mediumNames[medium] ?? medium
+/** A medium in words; a pilot task's long reply (`long:email-work`, writing/pilot.py LONG) names the medium it was
+ * written in; one this build does not know (from a newer server) shows as the server names it. */
+export const mediumName = (medium: string): string =>
+  medium.startsWith('long:') ? `Long reply: ${mediumName(medium.slice(5)).toLowerCase()}` : (mediumNames[medium] ?? medium)
 
 /** The splits (writing/split.py) in words: what each is for. */
 const splitNames: Record<string, string> = {

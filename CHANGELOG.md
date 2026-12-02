@@ -2,6 +2,16 @@
 
 Newest first, grouped by day. One entry per change, in the same commit or PR as the change.
 
+## 2026-12-02
+
+**strata-voice: the pilot tests long replies too (branch `claude/project-thread-l0qkez`)**
+Jonathan asked whether his Reddit posts and longer LLM requests were used, the longer semi-formal writing he cares about, then added his longer emails and Facebook messages. They were in the corpus, but the pilot's tasks were all short replies. He chose a long-form medium without loading agent transcripts; Reddit comments turned out to have nothing to answer (no post in the export, and Reddit refuses a script), so they are examples, not tasks.
+- `src/stratavoice/writing/pilot.py`: `LONG` (`long`), a fourth pilot medium of replies of `LONG_MIN_WORDS` to `LONG_MAX_WORDS` words from `LONG_FROM`; a long task's `medium` is `long:<medium written in>` (`group`, `form`, `of_group`, `in_medium`, `task_words`, `describe`); the pools, A1, A4 and the judge's references for a long task are long pieces; export tags `medium` with the group and `form` with the medium written in.
+- `src/stratavoice/writing/learn.py`: tells, rules, A5's examples and layout target per pilot medium through `pilot.in_medium` (long ones from long pieces only); `embed` does the short media only, which hold every long reply already; the long rules are told what the messages are (`LONG_KIND`).
+- `web/src/api.ts`: `mediumName` names `long` and a long task's medium.
+- `tests/unit/test_writing_pilot.py`: the existing tests count the short media (`short_media`); a new test draws, drafts, learns and exports long replies from long pieces only, with a forum comment as an example and never a task. `web/tests/unit/writing.test.ts`: the names.
+- `docs/written-voice.md`, `AGENTS.md`.
+
 ## 2026-12-01
 
 **strata-voice: A5 copies the person's layout, not only their words (branch `claude/project-thread-l0qkez`)**
