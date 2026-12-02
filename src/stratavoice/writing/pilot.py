@@ -68,10 +68,11 @@ SEED = "pilot-2026-11-29"  # every draw below is a hash of this and a key: the s
 # medium it was written in (`long:email-work`), so the writer is told what it is writing; `group` reads the four.
 # Forum (Reddit) comments are tasks without a conversation: the export keeps no post or parent comment, and Reddit
 # refuses them to a script, so (Jonathan, 2026-12-02) the writer gets the brief of what was written and is asked for it
-# in the person's style. A long draw takes its media in turn, so every one of them has tasks.
+# in the person's style. Prompts to assistants are the same (Jonathan: "see xai posts as well"): what the assistant
+# said before is not kept with them. A long draw takes its media in turn, so every one of them has tasks.
 SHORT = ("email-work", "email-personal", "chat-direct")
 LONG = "long"
-LONG_FROM = ("email-work", "email-personal", "chat-direct", "forum")
+LONG_FROM = ("email-work", "email-personal", "chat-direct", "forum", "prompt")
 LONG_MIN_WORDS, LONG_MAX_WORDS = 100, 400
 MEDIUMS = (*SHORT, LONG)
 PER_MEDIUM = 10
@@ -115,9 +116,10 @@ MEDIUM_WORDS = {
     "email-personal": "a personal email",
     "chat-direct": "a chat message to one person (WhatsApp, Messenger, Google Chat or text)",
     "forum": "a comment on a forum (Reddit)",
+    "prompt": "a request to an AI assistant (Claude or Grok)",
 }
 # Media whose writing answers something that is not kept: a reply in them is a task (or a tell) on its brief alone.
-UNANSWERED = frozenset({"forum"})
+UNANSWERED = frozenset({"forum", "prompt"})
 
 
 def group(medium: str) -> str:

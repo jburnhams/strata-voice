@@ -925,7 +925,7 @@ def test_long_replies_are_their_own_medium_learnt_from_long_pieces_only(
     db_session: Session, writing_source: Source, served: FakeModels, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     monkeypatch.setattr(pilot, "MEDIUMS", (pilot.LONG,))
-    monkeypatch.setattr(pilot, "PER_MEDIUM", 3)
+    monkeypatch.setattr(pilot, "PER_MEDIUM", 4)
     monkeypatch.setattr(learn, "TELLS_PER_MEDIUM", 2)
     src = writing_source
     for medium in ("email-personal", "chat-direct"):
@@ -939,12 +939,19 @@ def test_long_replies_are_their_own_medium_learnt_from_long_pieces_only(
         w = row(db_session, "forum", split, f"{LONG_REPLY} on the forum", day=-1, recipient=None)
         w.platform, w.kind = "reddit", "comment"
         forum.append(w)
+    asked = row(db_session, "prompt", "dev", f"{LONG_REPLY} as a request", day=-2, recipient=None)
+    asked.platform, asked.kind = "xai", "prompt"  # a prompt to an assistant: what it said before is not kept either
     db_session.commit()
 
     drawn = pilot.draw(db_session, src.engine)
-    assert drawn.tasks == {pilot.LONG: 3}
+    assert drawn.tasks == {pilot.LONG: 4}
     tasks = db_session.scalars(select(WritingTask).order_by(WritingTask.id)).all()
-    assert {t.medium for t in tasks} == {"long:email-personal", "long:chat-direct", "long:forum"}  # each medium in turn
+    assert {t.medium for t in tasks} == {  # each medium in turn
+        "long:email-personal",
+        "long:chat-direct",
+        "long:forum",
+        "long:prompt",
+    }
     assert all(t.words >= pilot.LONG_MIN_WORDS for t in tasks)
     (post,) = [t for t in tasks if t.key == forum[0].key]
     assert post.context == "[]"  # what it answered is not kept: the brief is all the writer gets
@@ -968,7 +975,7 @@ def test_long_replies_are_their_own_medium_learnt_from_long_pieces_only(
     done = learn.learn(db_session, src.engine)
     assert done.tells == {pilot.LONG: 2}
     assert done.rules == {pilot.LONG: 1}
-    assert done.drafts == 3
+    assert done.drafts == 4
     tells = db_session.scalars(select(WritingTell)).all()
     assert all(t.medium.startswith("long:") and t.words >= pilot.LONG_MIN_WORDS for t in tells)
     assert learn.rules_for(db_session, pilot.LONG) is not None
@@ -977,12 +984,13 @@ def test_long_replies_are_their_own_medium_learnt_from_long_pieces_only(
     assert {r.medium for r in learn.layout_report(db_session)} == {pilot.LONG}
 
     out = pilot.export(db_session, tmp_path)
-    assert out.outputs == 3 * (len(pilot.ARMS) + 2)
+    assert out.outputs == 4 * (len(pilot.ARMS) + 2)
     items = [json.loads(line) for line in (tmp_path / "datasets" / "writing-pilot.jsonl").read_text().splitlines()]
     assert {(it["tags"]["medium"], it["tags"]["form"]) for it in items} == {
         (pilot.LONG, "email-personal"),
         (pilot.LONG, "chat-direct"),
         (pilot.LONG, "forum"),
+        (pilot.LONG, "prompt"),
     }
 
 
