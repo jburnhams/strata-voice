@@ -243,6 +243,21 @@ def test_a_piece_already_in_the_corpus_is_not_shown_to_the_model_as_its_own_exam
     assert [e.id for e in got.examples] == [archive["chat2"].id]
 
 
+def test_a_tweak_found_by_what_it_answered_is_not_shown_its_own_text_either(
+    db_session: Session, archive: dict[str, Writing], writing_source: Source, served: FakeModels
+) -> None:
+    learn.embed(db_session, writing_source.engine)
+    compose.index(db_session)
+    got = compose.compose(
+        db_session,
+        writing_source.engine,
+        compose.ComposeIn(
+            task="tweak", text=FOOTBALL, answering="Football on Saturday, are you in?", medium="chat-direct"
+        ),
+    )
+    assert archive["chat"].id not in [e.id for e in got.examples]
+
+
 def test_auto_asks_the_nearest_pieces_which_medium_this_is(
     db_session: Session, archive: dict[str, Writing], writing_source: Source, served: FakeModels
 ) -> None:

@@ -57,7 +57,17 @@ export function WriteScreen() {
       >
         {info => (
           <Tabs param="task" items={tabs} label="Write">
-            {tab => <Writer key={tab} task={tab === 'create' ? 'create' : 'tweak'} info={info} />}
+            {tab => (
+              // Both stay mounted, the other hidden, so a pasted draft and a written result survive a tab switch.
+              <>
+                <div hidden={tab === 'create'}>
+                  <Writer task="tweak" info={info} />
+                </div>
+                <div hidden={tab !== 'create'}>
+                  <Writer task="create" info={info} />
+                </div>
+              </>
+            )}
           </Tabs>
         )}
       </DataView>

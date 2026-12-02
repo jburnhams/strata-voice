@@ -12,6 +12,7 @@ Jonathan: "take either finished text to tweak, or a prompt and source material, 
 - `src/stratavoice/server/app.py`: `GET` and `POST /api/writing/compose`; the writing source engine is made once and disposed with the app. `web/openapi.json`, `web/src/api.generated.ts` regenerated.
 - `src/stratavoice/cli.py`: `writing compose index|modes|tweak|create`.
 - `web/src/screens/WriteScreen.tsx` **new** (route `/write`, nav "Write"): tweak and create tabs, mode and method in the URL, the result with what it learnt from; `web/src/mocks/`, `web/stories/write.stories.tsx` **new**, `web/tests/integration/WriteScreen.test.tsx` **new**, `web/strata-visual.config.ts`.
+- Review fixes: both Write tabs stay mounted (the other hidden) so a draft and a result survive a tab switch; a tweak found by `answering` is never shown its own text as an example (`writing/compose.py`, `tests/unit/test_writing_compose.py`, `web/tests/integration/WriteScreen.test.tsx`).
 - `tests/unit/test_writing_compose.py` **new**.
 - Visual baselines: every screen's changed (the nav gained a "Write" item and the rows below it moved; the diffs show only the nav), the `write` ones are **new**. Written by the Chromium on hand (158, the committed ones by 159): run `update-visual-baselines.yml` on the branch if CI differs.
 - `docs/written-voice.md`, `AGENTS.md`, `README.md`.

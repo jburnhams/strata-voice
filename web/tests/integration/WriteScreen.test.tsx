@@ -54,7 +54,7 @@ describe('Write', () => {
     await user.click(screen.getByRole('tab', { name: 'Write from material' }))
     expect(await screen.findByRole('textbox', { name: 'What to write' })).toHaveValue('')
     await user.click(screen.getByRole('tab', { name: 'Tweak a text' }))
-    await waitFor(() => expect(screen.getByRole('textbox', { name: 'Your text' })).toBeInTheDocument())
+    await waitFor(() => expect(screen.getByRole('textbox', { name: 'Your text' })).toHaveValue('my draft'))
   })
 
   it('says when nothing is indexed and when the server refuses', async () => {

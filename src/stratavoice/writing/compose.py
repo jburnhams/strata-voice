@@ -318,12 +318,15 @@ def _choose(
     """The strategy's examples in `medium`: by what is being answered first (half of them, when there is a message and
     the strategy searches by it), then by topic, never the text itself. Each with what it answered, where the strategy
     shows that and the corpus has it."""
+    own = " ".join((req.text or "").split())
     chosen: list[tuple[Writing, float]] = []
     if strat.situation and req.answering.strip():
         asked = learn._vectors([req.answering[:EMBED_CHARS]])[0][0]
-        chosen = _near(db, learn.ANSWERED, medium, asked, strat.examples - strat.examples // 2, strat.splits)
+        found = _near(db, learn.ANSWERED, medium, asked, strat.examples - strat.examples // 2 + 1, strat.splits)
+        # A tweak is never shown its own text as an example of the target, however it was found.
+        chosen = [(w, d) for w, d in found if not (req.task == "tweak" and " ".join(w.text.split()) == own)]
+        chosen = chosen[: strat.examples - strat.examples // 2]
     seen = {w.key for w, _ in chosen}
-    own = " ".join((req.text or "").split())
     pool = _near(db, learn.REPLY, medium, topic_at, strat.examples + len(seen) + 5, strat.splits)
     for w, d in pool:
         if len(chosen) >= strat.examples:
