@@ -466,6 +466,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/writing/compose": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Writing Compose */
+        get: operations["get_writing_compose_api_writing_compose_get"];
+        put?: never;
+        /** Post Writing Compose */
+        post: operations["post_writing_compose_api_writing_compose_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/writing/page": {
         parameters: {
             query?: never;
@@ -566,6 +584,92 @@ export interface components {
             verdict: string;
         };
         /**
+         * ComposeIn
+         * @description What to write. `task` "tweak": `text` is the finished text, `prompt` an optional note on what to change ("shorter").
+         *     `task` "create": `prompt` is what to write, `source` the material to use (facts, notes, anything pasted) and
+         *     `answering` the message being answered, if any. `medium` is one of `corpus.MEDIUMS` or `auto`; `words` the length
+         *     wanted (blank: the typical length of the person's pieces like it); `strategy` a name from writing/strategies.py
+         *     (blank: the `writer_strategy` setting).
+         */
+        ComposeIn: {
+            /**
+             * Answering
+             * @default
+             */
+            answering: string;
+            /**
+             * Medium
+             * @default auto
+             */
+            medium: string;
+            /**
+             * Prompt
+             * @default
+             */
+            prompt: string;
+            /**
+             * Source
+             * @default
+             */
+            source: string;
+            /** Strategy */
+            strategy?: string | null;
+            /**
+             * Task
+             * @enum {string}
+             */
+            task: "tweak" | "create";
+            /**
+             * Text
+             * @default
+             */
+            text: string;
+            /** Words */
+            words?: number | null;
+        };
+        /**
+         * Composed
+         * @description The writer's answer: the text, and everything it was made from so the person can judge it: the `medium` it was
+         *     written in and who chose it (`chosen` "you" or "nearest"), the strategy and its pilot arm, the prompt's version,
+         *     the model, the cost when the service says, and the examples, the habits and the layout it was given.
+         */
+        Composed: {
+            /** Arm */
+            arm: string;
+            /**
+             * Chosen
+             * @enum {string}
+             */
+            chosen: "you" | "nearest";
+            /** Cost Usd */
+            cost_usd: number | null;
+            /** Examples */
+            examples: components["schemas"]["Example"][];
+            /** Label */
+            label: string;
+            /** Layout */
+            layout: string;
+            /** Medium */
+            medium: string;
+            /** Model */
+            model: string;
+            /** Negatives */
+            negatives: number;
+            /** Prompt Version */
+            prompt_version: string;
+            /** Rules */
+            rules: string[];
+            /** Strategy */
+            strategy: string;
+            /**
+             * Task
+             * @enum {string}
+             */
+            task: "tweak" | "create";
+            /** Text */
+            text: string;
+        };
+        /**
          * ContrastResult
          * @description One contrast (`first` against `second`), over all tasks (`medium` null) or one medium's.
          */
@@ -607,6 +711,27 @@ export interface components {
             prompts: number;
             /** Waiting */
             waiting: number;
+        };
+        /**
+         * Example
+         * @description One of the person's pieces the model was shown: when, in what medium, how long, the start of it (`excerpt`) and
+         *     of the message it answered, how near it was (cosine distance, smaller is nearer).
+         */
+        Example: {
+            /** Answered */
+            answered: string | null;
+            /** At */
+            at: string;
+            /** Distance */
+            distance: number;
+            /** Excerpt */
+            excerpt: string;
+            /** Id */
+            id: number;
+            /** Medium */
+            medium: string;
+            /** Words */
+            words: number;
         };
         /**
          * Folder
@@ -693,6 +818,21 @@ export interface components {
             trivial: number;
             /** Words */
             words: number;
+        };
+        /**
+         * Mode
+         * @description A mode the writer offers: a corpus medium with how many of its pieces the writer may read (usable and in the
+         *     strategy's splits), and how many of those are indexed (have a vector), so the screen can say which are ready.
+         */
+        Mode: {
+            /** Indexed */
+            indexed: number;
+            /** Label */
+            label: string;
+            /** Medium */
+            medium: string;
+            /** Pieces */
+            pieces: number;
         };
         /** Page[PromptOut] */
         Page_PromptOut_: {
@@ -868,6 +1008,11 @@ export interface components {
             max_take_seconds: number;
             /** Recordings Dir */
             recordings_dir: string;
+            /**
+             * Writer Strategy
+             * @enum {string}
+             */
+            writer_strategy: "learnt" | "situation" | "topic" | "plain";
             /** Writing Context */
             writing_context: string;
             /** Writing Emails */
@@ -876,6 +1021,44 @@ export interface components {
             writing_source: string;
             /** Writing Url */
             writing_url: string;
+        };
+        /**
+         * Strategy
+         * @description One way to ask the model. `examples` is how many of the person's pieces are retrieved (the pilot's A3 used 5, A5
+         *     20); `situation` also searches by the message answered (A3, A5), where there is one; `rules`, `layout` and
+         *     `negatives` are A5's additions (negatives: how many told-apart imitations to show, 0 for none); `splits` are the
+         *     corpus splits retrieval may read, never `sealed` by default so the writer can still be judged on it; `model` is a
+         *     strata-models key, None for the `write` role's default.
+         */
+        Strategy: {
+            /** Arm */
+            arm: string;
+            /** Description */
+            description: string;
+            /** Examples */
+            examples: number;
+            /** Label */
+            label: string;
+            /** Layout */
+            layout: boolean;
+            /** Model */
+            model: string | null;
+            /** Name */
+            name: string;
+            /** Negatives */
+            negatives: number;
+            /** Rules */
+            rules: boolean;
+            /** Situation */
+            situation: boolean;
+            /**
+             * Splits
+             * @default [
+             *       "train",
+             *       "dev"
+             *     ]
+             */
+            splits: string[];
         };
         /**
          * Studio
@@ -1114,6 +1297,18 @@ export interface components {
              * @default 40
              */
             count: number;
+        };
+        /**
+         * WriterInfo
+         * @description What the Write screen needs: the strategies and the default, the modes with their counts.
+         */
+        WriterInfo: {
+            /** Default */
+            default: string;
+            /** Modes */
+            modes: components["schemas"]["Mode"][];
+            /** Strategies */
+            strategies: components["schemas"]["Strategy"][];
         };
         /**
          * WritingOut
@@ -2116,6 +2311,59 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["WritingOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_writing_compose_api_writing_compose_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WriterInfo"];
+                };
+            };
+        };
+    };
+    post_writing_compose_api_writing_compose_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ComposeIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Composed"];
                 };
             };
             /** @description Validation Error */

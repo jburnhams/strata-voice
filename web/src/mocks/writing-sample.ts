@@ -1,6 +1,6 @@
 // What the corpus of the person's writing looks like to the screen (writing/corpus.py): a summary from a build, and a
 // handful of rows, made up, one of each medium, with an email whose quoted reply and signature were taken out.
-import type { Writing, WritingSummary } from '../api'
+import type { Composed, ComposeIn, WriterInfo, Writing, WritingSummary } from '../api'
 import { task } from './fixtures'
 
 const mail =
@@ -297,4 +297,103 @@ export const writingBare: WritingSummary = {
   assisted: 0,
   flags: [],
   mediums: writingSummary.mediums.map(m => ({ ...m, sample: 0, checked: 0, clean: 0 })),
+}
+
+const MODES = [
+  ['email-work', 'Work email', 32700],
+  ['email-personal', 'Personal email', 11200],
+  ['chat-direct', 'Chat with one person', 88000],
+  ['chat-group', 'Group chat', 14100],
+  ['social', 'Social post', 900],
+  ['forum', 'Forum comment', 3200],
+  ['review', 'Review', 120],
+  ['prompt', 'Request to an assistant', 2300],
+] as const
+
+const STRATEGIES: WriterInfo['strategies'] = [
+  {
+    name: 'learnt',
+    arm: 'A5',
+    label: 'Learnt',
+    description:
+      'Twenty of your pieces, the habits learnt from what gave imitations away, your measured layout and two told-apart imitations.',
+    examples: 20,
+    situation: true,
+    rules: true,
+    layout: true,
+    negatives: 2,
+    splits: ['train', 'dev'],
+    model: null,
+  },
+  {
+    name: 'situation',
+    arm: 'A3',
+    label: 'Situation',
+    description: 'Five of your pieces, nearest to what is being answered, and nothing else.',
+    examples: 5,
+    situation: true,
+    rules: false,
+    layout: false,
+    negatives: 0,
+    splits: ['train', 'dev'],
+    model: null,
+  },
+]
+
+/** The writer's modes, all indexed (the two media the pilot never covered only partly, as on the real archive). */
+export const writerInfo: WriterInfo = {
+  strategies: STRATEGIES,
+  default: 'learnt',
+  modes: MODES.map(([medium, label, pieces]) => ({ medium, label, pieces, indexed: medium === 'review' ? 0 : pieces })),
+}
+
+/** Nothing indexed yet. */
+export const writerNotIndexed: WriterInfo = { ...writerInfo, modes: writerInfo.modes.map(m => ({ ...m, indexed: 0 })) }
+
+/** What the server answers a request with: the text is marked by its task, the mode is the one named or the
+ *  nearest (work email), and three of the person's pieces stand in as the examples. */
+export function composed(body: unknown): Composed {
+  const req = body as ComposeIn
+  const auto = !req.medium || req.medium === 'auto'
+  const medium = auto ? 'email-work' : req.medium
+  const label = (MODES.find(m => m[0] === medium) ?? MODES[0])[1]
+  const strategy = STRATEGIES.find(s => s.name === req.strategy) ?? STRATEGIES[0]
+  return {
+    text:
+      req.task === 'tweak'
+        ? `Hi both,\n\n${(req.text ?? '').trim()}\n\nCheers, J`
+        : `Thanks for sending that over.\n\n${(req.prompt ?? '').trim()}\n\nCheers, J`,
+    task: req.task,
+    medium,
+    label,
+    chosen: auto ? 'nearest' : 'you',
+    strategy: strategy.name,
+    arm: strategy.arm,
+    prompt_version: '2026-12-02',
+    model: 'claude-sonnet-5.5',
+    cost_usd: 0.012,
+    examples: [
+      {
+        id: 11,
+        at: '2024-03-02',
+        medium,
+        words: 31,
+        excerpt: 'Hi Sam,\n\nBoiler man is coming Thursday so it should be sorted by the weekend.\n\nCheers, J',
+        answered: 'When is the boiler man coming?',
+        distance: 0.1234,
+      },
+      {
+        id: 12,
+        at: '2023-11-19',
+        medium,
+        words: 18,
+        excerpt: 'Yes fine by me, will bring the log.\n\nJ',
+        answered: null,
+        distance: 0.2011,
+      },
+    ],
+    rules: strategy.rules ? ['Starts with the answer, no greeting', 'Signs off with just “J”'] : [],
+    negatives: strategy.negatives,
+    layout: strategy.layout ? 'About 2 blank lines per 100 words.' : '',
+  }
 }

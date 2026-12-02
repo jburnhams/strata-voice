@@ -48,7 +48,18 @@ import {
   written,
 } from './fixtures'
 import { pilotDone, pilotEmpty, pilotPairs, pilotSummary } from './pilot-sample'
-import { buildJob, manyWriting, runningBuild, writingBare, writingNever, writingRows, writingSummary } from './writing-sample'
+import {
+  buildJob,
+  composed,
+  manyWriting,
+  runningBuild,
+  writerInfo,
+  writerNotIndexed,
+  writingBare,
+  writingNever,
+  writingRows,
+  writingSummary,
+} from './writing-sample'
 
 /** What the mock server holds. Writes change it, so a test can keep a take and see the queue move on. */
 export const mock = {
@@ -111,6 +122,7 @@ export const paths = {
   writingPage: '/api/writing/page',
   writingCheck: '/api/writing/check',
   writingMark: '/api/writing/:id/check',
+  compose: '/api/writing/compose',
   pilot: '/api/writing/pilot',
   pilotPairs: '/api/writing/pilot/pairs',
   pilotPair: '/api/writing/pilot/pairs/:id',
@@ -327,6 +339,8 @@ export const handlers = [
     return mark(Number(params.id), verdict)
   }),
   http.delete(at(paths.writingMark), ({ params }) => mark(Number(params.id), null)),
+  http.get(at(paths.compose), () => HttpResponse.json(writerInfo)),
+  http.post(at(paths.compose), async ({ request }) => HttpResponse.json(composed(await request.json()))),
   http.get(at(paths.pilot), () => HttpResponse.json(mock.pilot)),
   http.get(at(paths.pilotPairs), () => HttpResponse.json(mock.pairs.filter(p => !mock.answers.some(a => a.id === p.id)))),
   http.post(at(paths.pilotPair), async ({ request, params }) => {
@@ -509,3 +523,12 @@ export const pilotError = http.get(at(paths.pilot), down)
 export const pilotPairsError = http.get(at(paths.pilotPairs), down)
 export const pilotAnswerFails = http.post(at(paths.pilotPair), down)
 export const writingMany = http.get(at(paths.writingPage), ({ request }) => HttpResponse.json(writingPage(request.url, manyWriting)))
+
+/** The writer's modes with nothing indexed yet (`strata-voice writing compose index` not run). */
+export const writerEmpty = http.get(at(paths.compose), () => HttpResponse.json(writerNotIndexed))
+/** The writer refusing, as the server does for a mode with no indexed writing. */
+export const writerRefuses = http.post(at(paths.compose), () =>
+  refused('Review has no indexed writing to show yet. Run `strata-voice writing compose index` to embed your writing.', 400),
+)
+/** The writer's modes cannot be read. */
+export const writerError = http.get(at(paths.compose), down)

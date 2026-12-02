@@ -10,6 +10,7 @@ writes it as JSON lines."""
 
 import argparse
 import datetime
+import functools
 import json
 import os
 import shutil
@@ -342,6 +343,65 @@ def cmd_writing_pilot(args: argparse.Namespace) -> int:
     return 0
 
 
+def _read_text(name: str | None) -> str:
+    """A file's text, or standard input for `-` or no name."""
+    if not name or name == "-":
+        return sys.stdin.read()
+    with open(name, encoding="utf8") as f:
+        return f.read()
+
+
+def cmd_writing_compose(args: argparse.Namespace) -> int:
+    from stratavoice.writing import compose
+
+    if args.step == "index":
+        with db.session() as s:
+            got = compose.index(s)
+        print("  added: " + ", ".join(f"{m} {n}" for m, n in got.added.items()) + f"; {got.vectors} vectors in all")
+        return 0
+    if args.step == "modes":
+        with db.session() as s:
+            known = compose.info(s)
+        if args.json:
+            print(json.dumps(known.model_dump(mode="json"), indent=1))
+            return 0
+        for m in known.modes:
+            print(f"  {m.medium:15} {m.label:24} {m.indexed:7} of {m.pieces:7} indexed")
+        for st in known.strategies:
+            print(
+                f"  strategy {st.name:10} ({st.arm}{', default' if st.name == known.default else ''}): {st.description}"
+            )
+        return 0
+    if args.step == "tweak":
+        req = compose.ComposeIn(
+            task="tweak", text=_read_text(args.file), prompt=args.note or "", medium=args.medium, words=args.words,
+            strategy=args.strategy,
+        )  # fmt: skip
+    else:
+        req = compose.ComposeIn(
+            task="create",
+            prompt=args.prompt,
+            source=_read_text(args.source) if args.source else "",
+            answering=_read_text(args.answering) if args.answering else "",
+            medium=args.medium,
+            words=args.words,
+            strategy=args.strategy,
+        )
+    got = _with_source(functools.partial(compose.compose, req=req))
+    if args.json:
+        print(json.dumps(got.model_dump(mode="json"), indent=1))
+        return 0
+    print(got.text)
+    cost = f", ${got.cost_usd:.3f}" if got.cost_usd is not None else ""
+    how = "chosen by you" if got.chosen == "you" else "the nearest of your writing"
+    print(
+        f"\n  {got.label} ({how}); {got.strategy} ({got.arm}), {got.model}{cost}; {len(got.examples)} example(s), "
+        f"{len(got.rules)} habit(s)",
+        file=sys.stderr,
+    )
+    return 0
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="strata-voice")
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -405,6 +465,32 @@ def main(argv: Sequence[str] | None = None) -> int:
         "--evals", help="export: strata-models' eval folder (its data folder's evals/), where the dataset and drafts go"
     )
     wp.set_defaults(fn=cmd_writing_pilot)
+    wcm = wsub.add_parser(
+        "compose", help="the writer: tweak a finished text into your style, or write one from a prompt and material"
+    )
+    csub = wcm.add_subparsers(dest="step", required=True)
+    ci = csub.add_parser("index", help="embed every piece of your writing the writer may show (the first run is long)")
+    ci.set_defaults(fn=cmd_writing_compose)
+    cm = csub.add_parser("modes", help="the modes (your writing's media) and strategies, and how much is indexed")
+    cm.add_argument("--json", action="store_true")
+    cm.set_defaults(fn=cmd_writing_compose)
+
+    def writer_options(c: argparse.ArgumentParser) -> None:
+        c.add_argument("--medium", default="auto", help="the mode: auto (the nearest of your writing) or a medium")
+        c.add_argument("--words", type=int, help="the length wanted (default: typical for the mode)")
+        c.add_argument("--strategy", help="a name from `compose modes` (default: the writer_strategy setting)")
+        c.add_argument("--json", action="store_true", help="the whole answer, examples included, as JSON")
+        c.set_defaults(fn=cmd_writing_compose)
+
+    ct = csub.add_parser("tweak", help="rewrite a finished text as you would have written it")
+    ct.add_argument("file", nargs="?", help="the text (default: standard input)")
+    ct.add_argument("--note", help="what to change as well, e.g. 'shorter'")
+    writer_options(ct)
+    cc = csub.add_parser("create", help="write something from a prompt and, optionally, material")
+    cc.add_argument("prompt", help="what to write")
+    cc.add_argument("--source", metavar="FILE", help="material to use: facts, notes ('-' for standard input)")
+    cc.add_argument("--answering", metavar="FILE", help="the message being answered")
+    writer_options(cc)
     shared.add_set(sub, settings.SETTINGS)
     shared.add_serve(sub, run_server, default_port=8370)
     shared.add_openapi(sub, create_app)

@@ -1,0 +1,87 @@
+import { expectOneFilledButton } from 'strata-react/testing'
+import { describe, expect, it } from 'vitest'
+import { writerEmpty, writerError, writerRefuses } from '../../src/mocks/handlers'
+import { openApp, screen, waitFor, within } from '../utils/render'
+import { server } from '../utils/server'
+
+describe('Write', () => {
+  it('says how much of the writing is indexed, and offers every mode with how much it holds', async () => {
+    openApp('/write')
+    expect(await screen.findByText(/^152\.4k\spieces of your writing indexed across 7\smodes\.$/)).toBeInTheDocument()
+    const mode = screen.getByRole('combobox', { name: 'Mode' })
+    expect(within(mode).getByRole('option', { name: 'Let my writing decide' })).toBeInTheDocument()
+    expect(within(mode).getByRole('option', { name: /^Work email/ })).toBeEnabled()
+    expect(within(mode).getByRole('option', { name: /^Review/ })).toBeDisabled() // nothing indexed for it
+    expect(screen.getByRole('combobox', { name: 'Method' })).toHaveValue('learnt')
+    expectOneFilledButton()
+  })
+
+  it('rewrites a text in the persons style and shows what the model learnt from', async () => {
+    const { user } = openApp('/write')
+    await user.type(await screen.findByRole('textbox', { name: 'Your text' }), 'Dear all, the meeting moves to Friday.')
+    await user.type(screen.getByRole('textbox', { name: 'What to change as well' }), 'shorter')
+    await user.click(screen.getByRole('button', { name: 'Rewrite it' }))
+    const result = await screen.findByRole('region', { name: 'Result' })
+    expect(within(result).getByText(/Hi both,/)).toBeInTheDocument()
+    expect(within(result).getByText('Work email')).toBeInTheDocument()
+    expect(within(result).getByText(/chosen as the nearest of your writing · learnt \(A5\)/)).toBeInTheDocument()
+    await user.click(within(result).getByRole('button', { name: 'Copy text' }))
+    expect(await within(result).findByRole('button', { name: 'Copied' })).toBeInTheDocument()
+    expect(await navigator.clipboard.readText()).toMatch(/^Hi both,/)
+    await user.click(within(result).getByRole('button', { name: /What it learnt from/ }))
+    expect(within(result).getByText('Starts with the answer, no greeting')).toBeInTheDocument()
+    expect(within(result).getByText(/Answering: When is the boiler man coming\?/)).toBeInTheDocument()
+    expectOneFilledButton()
+  })
+
+  it('writes from a prompt and material in the mode and method chosen, and asks for the prompt first', async () => {
+    const { user } = openApp('/write?task=create&mode=chat-direct&method=situation')
+    await user.click(await screen.findByRole('button', { name: 'Write it' }))
+    expect(await screen.findByText('Say what to write.')).toBeInTheDocument()
+    await user.type(screen.getByRole('textbox', { name: 'What to write' }), 'Say yes to Saturday')
+    await user.type(screen.getByRole('textbox', { name: 'Material to use' }), 'Pitch at 10')
+    await user.type(screen.getByRole('textbox', { name: 'The message you are answering' }), 'Are you in?')
+    await user.click(screen.getByRole('button', { name: 'Write it' }))
+    const result = await screen.findByRole('region', { name: 'Result' })
+    expect(within(result).getByText(/Say yes to Saturday/)).toBeInTheDocument()
+    expect(within(result).getByText('Chat with one person')).toBeInTheDocument()
+    expect(within(result).getByText(/the mode you chose · situation \(A3\)/)).toBeInTheDocument()
+  })
+
+  it('keeps each tabs text when the person switches and comes back', async () => {
+    const { user } = openApp('/write')
+    await user.type(await screen.findByRole('textbox', { name: 'Your text' }), 'my draft')
+    await user.click(screen.getByRole('tab', { name: 'Write from material' }))
+    expect(await screen.findByRole('textbox', { name: 'What to write' })).toHaveValue('')
+    await user.click(screen.getByRole('tab', { name: 'Tweak a text' }))
+    await waitFor(() => expect(screen.getByRole('textbox', { name: 'Your text' })).toBeInTheDocument())
+  })
+
+  it('says when nothing is indexed and when the server refuses', async () => {
+    server.use(writerEmpty, writerRefuses)
+    const { user } = openApp('/write?mode=auto')
+    expect(await screen.findByText(/^Nothing is indexed yet: run strata-voice writing compose index/)).toBeInTheDocument()
+    await user.type(screen.getByRole('textbox', { name: 'Your text' }), 'hello')
+    await user.click(screen.getByRole('button', { name: 'Rewrite it' }))
+    expect(await screen.findByText(/has no indexed writing to show yet/)).toBeInTheDocument()
+  })
+
+  it('asks for the text before rewriting anything', async () => {
+    const { user } = openApp('/write')
+    await user.click(await screen.findByRole('button', { name: 'Rewrite it' }))
+    expect(await screen.findByText('Paste the text to rewrite.')).toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: 'Result' })).toBeNull()
+  })
+
+  it('ignores a mode or method in the address that the server does not offer', async () => {
+    openApp('/write?mode=poem&method=best')
+    expect(await screen.findByRole('combobox', { name: 'Method' })).toHaveValue('learnt')
+    expect(screen.getByRole('combobox', { name: 'Mode' })).toHaveValue('auto')
+  })
+
+  it('says when the modes cannot be read', async () => {
+    server.use(writerError)
+    openApp('/write')
+    expect(await screen.findByRole('alert')).toHaveTextContent('The server could not answer (503)')
+  })
+})

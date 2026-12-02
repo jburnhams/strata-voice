@@ -15,6 +15,171 @@
     "title": "CheckIn",
     "type": "object"
    },
+   "ComposeIn": {
+    "description": "What to write. `task` \"tweak\": `text` is the finished text, `prompt` an optional note on what to change (\"shorter\").\n`task` \"create\": `prompt` is what to write, `source` the material to use (facts, notes, anything pasted) and\n`answering` the message being answered, if any. `medium` is one of `corpus.MEDIUMS` or `auto`; `words` the length\nwanted (blank: the typical length of the person's pieces like it); `strategy` a name from writing/strategies.py\n(blank: the `writer_strategy` setting).",
+    "properties": {
+     "answering": {
+      "default": "",
+      "title": "Answering",
+      "type": "string"
+     },
+     "medium": {
+      "default": "auto",
+      "title": "Medium",
+      "type": "string"
+     },
+     "prompt": {
+      "default": "",
+      "title": "Prompt",
+      "type": "string"
+     },
+     "source": {
+      "default": "",
+      "title": "Source",
+      "type": "string"
+     },
+     "strategy": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Strategy"
+     },
+     "task": {
+      "enum": [
+       "tweak",
+       "create"
+      ],
+      "title": "Task",
+      "type": "string"
+     },
+     "text": {
+      "default": "",
+      "title": "Text",
+      "type": "string"
+     },
+     "words": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Words"
+     }
+    },
+    "required": [
+     "task"
+    ],
+    "title": "ComposeIn",
+    "type": "object"
+   },
+   "Composed": {
+    "description": "The writer's answer: the text, and everything it was made from so the person can judge it: the `medium` it was\nwritten in and who chose it (`chosen` \"you\" or \"nearest\"), the strategy and its pilot arm, the prompt's version,\nthe model, the cost when the service says, and the examples, the habits and the layout it was given.",
+    "properties": {
+     "arm": {
+      "title": "Arm",
+      "type": "string"
+     },
+     "chosen": {
+      "enum": [
+       "you",
+       "nearest"
+      ],
+      "title": "Chosen",
+      "type": "string"
+     },
+     "cost_usd": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Cost Usd"
+     },
+     "examples": {
+      "items": {
+       "$ref": "#/components/schemas/Example"
+      },
+      "title": "Examples",
+      "type": "array"
+     },
+     "label": {
+      "title": "Label",
+      "type": "string"
+     },
+     "layout": {
+      "title": "Layout",
+      "type": "string"
+     },
+     "medium": {
+      "title": "Medium",
+      "type": "string"
+     },
+     "model": {
+      "title": "Model",
+      "type": "string"
+     },
+     "negatives": {
+      "title": "Negatives",
+      "type": "integer"
+     },
+     "prompt_version": {
+      "title": "Prompt Version",
+      "type": "string"
+     },
+     "rules": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Rules",
+      "type": "array"
+     },
+     "strategy": {
+      "title": "Strategy",
+      "type": "string"
+     },
+     "task": {
+      "enum": [
+       "tweak",
+       "create"
+      ],
+      "title": "Task",
+      "type": "string"
+     },
+     "text": {
+      "title": "Text",
+      "type": "string"
+     }
+    },
+    "required": [
+     "text",
+     "task",
+     "medium",
+     "label",
+     "chosen",
+     "strategy",
+     "arm",
+     "prompt_version",
+     "model",
+     "cost_usd",
+     "examples",
+     "rules",
+     "negatives",
+     "layout"
+    ],
+    "title": "Composed",
+    "type": "object"
+   },
    "ContrastResult": {
     "description": "One contrast (`first` against `second`), over all tasks (`medium` null) or one medium's.",
     "properties": {
@@ -113,6 +278,57 @@
      "groups"
     ],
     "title": "Coverage",
+    "type": "object"
+   },
+   "Example": {
+    "description": "One of the person's pieces the model was shown: when, in what medium, how long, the start of it (`excerpt`) and\nof the message it answered, how near it was (cosine distance, smaller is nearer).",
+    "properties": {
+     "answered": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Answered"
+     },
+     "at": {
+      "title": "At",
+      "type": "string"
+     },
+     "distance": {
+      "title": "Distance",
+      "type": "number"
+     },
+     "excerpt": {
+      "title": "Excerpt",
+      "type": "string"
+     },
+     "id": {
+      "title": "Id",
+      "type": "integer"
+     },
+     "medium": {
+      "title": "Medium",
+      "type": "string"
+     },
+     "words": {
+      "title": "Words",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "id",
+     "at",
+     "medium",
+     "words",
+     "excerpt",
+     "answered",
+     "distance"
+    ],
+    "title": "Example",
     "type": "object"
    },
    "Folder": {
@@ -308,6 +524,35 @@
      "clean"
     ],
     "title": "MediumCount",
+    "type": "object"
+   },
+   "Mode": {
+    "description": "A mode the writer offers: a corpus medium with how many of its pieces the writer may read (usable and in the\nstrategy's splits), and how many of those are indexed (have a vector), so the screen can say which are ready.",
+    "properties": {
+     "indexed": {
+      "title": "Indexed",
+      "type": "integer"
+     },
+     "label": {
+      "title": "Label",
+      "type": "string"
+     },
+     "medium": {
+      "title": "Medium",
+      "type": "string"
+     },
+     "pieces": {
+      "title": "Pieces",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "medium",
+     "label",
+     "pieces",
+     "indexed"
+    ],
+    "title": "Mode",
     "type": "object"
    },
    "Page_PromptOut_": {
@@ -831,6 +1076,16 @@
       "title": "Recordings Dir",
       "type": "string"
      },
+     "writer_strategy": {
+      "enum": [
+       "learnt",
+       "situation",
+       "topic",
+       "plain"
+      ],
+      "title": "Writer Strategy",
+      "type": "string"
+     },
      "writing_context": {
       "title": "Writing Context",
       "type": "string"
@@ -857,9 +1112,88 @@
      "writing_source",
      "writing_context",
      "writing_emails",
-     "assistant_since"
+     "assistant_since",
+     "writer_strategy"
     ],
     "title": "StratavoiceSettings",
+    "type": "object"
+   },
+   "Strategy": {
+    "description": "One way to ask the model. `examples` is how many of the person's pieces are retrieved (the pilot's A3 used 5, A5\n20); `situation` also searches by the message answered (A3, A5), where there is one; `rules`, `layout` and\n`negatives` are A5's additions (negatives: how many told-apart imitations to show, 0 for none); `splits` are the\ncorpus splits retrieval may read, never `sealed` by default so the writer can still be judged on it; `model` is a\nstrata-models key, None for the `write` role's default.",
+    "properties": {
+     "arm": {
+      "title": "Arm",
+      "type": "string"
+     },
+     "description": {
+      "title": "Description",
+      "type": "string"
+     },
+     "examples": {
+      "title": "Examples",
+      "type": "integer"
+     },
+     "label": {
+      "title": "Label",
+      "type": "string"
+     },
+     "layout": {
+      "title": "Layout",
+      "type": "boolean"
+     },
+     "model": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Model"
+     },
+     "name": {
+      "title": "Name",
+      "type": "string"
+     },
+     "negatives": {
+      "title": "Negatives",
+      "type": "integer"
+     },
+     "rules": {
+      "title": "Rules",
+      "type": "boolean"
+     },
+     "situation": {
+      "title": "Situation",
+      "type": "boolean"
+     },
+     "splits": {
+      "default": [
+       "train",
+       "dev"
+      ],
+      "items": {
+       "type": "string"
+      },
+      "title": "Splits",
+      "type": "array"
+     }
+    },
+    "required": [
+     "name",
+     "arm",
+     "label",
+     "description",
+     "examples",
+     "situation",
+     "rules",
+     "layout",
+     "negatives",
+     "splits",
+     "model"
+    ],
+    "title": "Strategy",
     "type": "object"
    },
    "Studio": {
@@ -1570,6 +1904,36 @@
      }
     },
     "title": "WriteIn",
+    "type": "object"
+   },
+   "WriterInfo": {
+    "description": "What the Write screen needs: the strategies and the default, the modes with their counts.",
+    "properties": {
+     "default": {
+      "title": "Default",
+      "type": "string"
+     },
+     "modes": {
+      "items": {
+       "$ref": "#/components/schemas/Mode"
+      },
+      "title": "Modes",
+      "type": "array"
+     },
+     "strategies": {
+      "items": {
+       "$ref": "#/components/schemas/Strategy"
+      },
+      "title": "Strategies",
+      "type": "array"
+     }
+    },
+    "required": [
+     "strategies",
+     "default",
+     "modes"
+    ],
+    "title": "WriterInfo",
     "type": "object"
    },
    "WritingOut": {
@@ -3167,6 +3531,60 @@
      }
     },
     "summary": "Get Writing Check"
+   }
+  },
+  "/api/writing/compose": {
+   "get": {
+    "operationId": "get_writing_compose_api_writing_compose_get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/WriterInfo"
+        }
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "summary": "Get Writing Compose"
+   },
+   "post": {
+    "operationId": "post_writing_compose_api_writing_compose_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ComposeIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Composed"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Post Writing Compose"
    }
   },
   "/api/writing/page": {

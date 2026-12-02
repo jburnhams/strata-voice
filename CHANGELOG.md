@@ -2,6 +2,21 @@
 
 Newest first, grouped by day. One entry per change, in the same commit or PR as the change.
 
+## 2026-12-02
+
+**strata-voice: the writer, text in the person's style (branch `claude/project-thread-t3xqoh`)**
+Jonathan: "take either finished text to tweak, or a prompt and source material, then output text in my style. Optional selection for different modes based on how we've categorised my corpus. I think should embeddings lookup from existing text and take that into account as then can use any specific topic specific nuances I have", ready to update with new results; then "make any change in strata-python and react needed". The pilot's learnt arm (A5) is the method, made a tool; what it is shown is data, so a better result is an edit, not a rewrite.
+- `src/stratavoice/writing/strategies.py` **new**: `Strategy` (examples, situation search, rules, layout, negatives, splits, model) and `STRATEGIES` named for the pilot arm each reproduces (`learnt` A5, `situation` A3, `topic` A2, `plain` A0); `PROMPT`, the wording's version, carried on every result.
+- `src/stratavoice/writing/compose.py` **new**: `index` (embeds every medium's usable training and dev pieces into `writing_vectors` as kind `reply`, beside the pilot's, again only where a text changed), `compose` (tweak or create: nearest pieces by topic and, with a message being answered, by what they answered; the medium's learnt rules, measured layout and two told-apart imitations; one `write` call; nothing stored), `info` (modes with pieces and indexed counts). Modes are the corpus's eight media; `auto` lets the nearest 25 pieces vote and the result says so. The corpus has no tone label (formal, trolling), so that is not a mode.
+- `src/stratavoice/settings.py`: **new** setting `writer_strategy` (default `learnt`); a request can name another.
+- `src/stratavoice/server/app.py`: `GET` and `POST /api/writing/compose`; the writing source engine is made once and disposed with the app. `web/openapi.json`, `web/src/api.generated.ts` regenerated.
+- `src/stratavoice/cli.py`: `writing compose index|modes|tweak|create`.
+- `web/src/screens/WriteScreen.tsx` **new** (route `/write`, nav "Write"): tweak and create tabs, mode and method in the URL, the result with what it learnt from; `web/src/mocks/`, `web/stories/write.stories.tsx` **new**, `web/tests/integration/WriteScreen.test.tsx` **new**, `web/strata-visual.config.ts`.
+- `tests/unit/test_writing_compose.py` **new**.
+- Visual baselines: every screen's changed (the nav gained a "Write" item and the rows below it moved; the diffs show only the nav), the `write` ones are **new**. Written by the Chromium on hand (158, the committed ones by 159): run `update-visual-baselines.yml` on the branch if CI differs.
+- `docs/written-voice.md`, `AGENTS.md`, `README.md`.
+- Companion: strata-python PR for `clients.models.embed_text` (the batching loop `learn._vectors` carries); switch to it once released. A copy-to-clipboard button is raised as a strata-react issue; the screen uses an `AsyncButton` meanwhile.
+
 ## 2026-12-01
 
 **strata-voice: A5 copies the person's layout, not only their words (branch `claude/project-thread-l0qkez`)**

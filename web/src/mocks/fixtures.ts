@@ -14,6 +14,7 @@ export const defaultSettings: Settings = {
   writing_context: 'unified.messages_all',
   writing_emails: 'unified.emails_all',
   assistant_since: '',
+  writer_strategy: 'learnt',
 }
 
 const seeds: [string, string, string, string | null, string, string | null][] = [

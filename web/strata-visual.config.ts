@@ -69,6 +69,23 @@ export default defineVisualConfig({
       },
       { name: 'coverage', path: '/coverage' },
       {
+        name: 'write',
+        path: '/write',
+        states: {
+          tweak: [],
+          create: { path: '/write?task=create' },
+          written: {
+            path: '/write',
+            setup: async page => {
+              await page.getByRole('textbox', { name: 'Your text' }).fill('Dear all, the meeting moves to Friday at ten.')
+              await page.getByRole('button', { name: 'Rewrite it' }).click()
+              await page.getByRole('region', { name: 'Result' }).waitFor()
+              await page.getByRole('button', { name: /What it learnt from/ }).click()
+            },
+          },
+        },
+      },
+      {
         name: 'writing',
         path: '/writing',
         states: {
