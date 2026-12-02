@@ -15,6 +15,7 @@ Jonathan: "take either finished text to tweak, or a prompt and source material, 
 - `tests/unit/test_writing_compose.py` **new**.
 - Visual baselines: every screen's changed (the nav gained a "Write" item and the rows below it moved; the diffs show only the nav), the `write` ones are **new**. Written by the Chromium on hand (158, the committed ones by 159): run `update-visual-baselines.yml` on the branch if CI differs.
 - `docs/written-voice.md`, `AGENTS.md`, `README.md`.
+- `src/stratavoice/server/mcp_tools.py` **new**: the writer as an MCP server at `/mcp` through strata-python's `McpServer` (`tweak_text`, `write_text`, `list_writing_modes`, one text block each, errors as `isError` sentences); mounted in `server/app.py`. The HTTP API is the same `compose` route. `pyproject.toml`, `uv.lock`: strata-python `>=0.4,<0.5` (0.4.0 has `mcp`; 0.3.0 had no breaking line in its changelog). `tests/unit/test_writing_compose.py`: the tools over JSON-RPC.
 - Companion: strata-python PR for `clients.models.embed_text` (the batching loop `learn._vectors` carries); switch to it once released. A copy-to-clipboard button is raised as a strata-react issue; the screen uses an `AsyncButton` meanwhile.
 
 ## 2026-12-01

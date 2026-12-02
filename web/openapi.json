@@ -3926,6 +3926,22 @@
     },
     "summary": "Post Writing Check"
    }
+  },
+  "/mcp": {
+   "post": {
+    "operationId": "post_mcp_mcp_post",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "summary": "Post Mcp"
+   }
   }
  }
 }

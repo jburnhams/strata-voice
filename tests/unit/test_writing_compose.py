@@ -403,3 +403,43 @@ def test_the_writer_commands(
     made = json.loads(capsys.readouterr().out)
     assert (made["strategy"], made["medium"], made["chosen"]) == ("plain", "chat-direct", "nearest")
     assert "pitch at 10" in prompts(served)[-1]
+
+
+def rpc(client: TestClient, method: str, params: dict[str, Any] | None = None) -> dict[str, Any]:
+    got = client.post("/mcp", json={"jsonrpc": "2.0", "id": 1, "method": method, "params": params or {}})
+    assert got.status_code == 200
+    return got.json()["result"]
+
+
+def test_the_writer_is_also_an_mcp_server(client: TestClient, writing_source: Source, served: FakeModels) -> None:
+    with db.session() as s:  # the server's own database (db_env), not the `db_session` copy
+        row(s, "chat-direct", FOOTBALL, day=-3)
+        row(s, "chat-direct", FOOTBALL + " and bring the bag", day=-4)
+    assert rpc(client, "initialize")["serverInfo"]["name"] == "strata-voice"
+    tools = {t["name"]: t for t in rpc(client, "tools/list")["tools"]}
+    assert set(tools) == {"list_writing_modes", "tweak_text", "write_text"}
+    assert tools["tweak_text"]["inputSchema"]["required"] == ["text"]
+    assert "chat-direct" in tools["write_text"]["inputSchema"]["properties"]["mode"]["enum"]
+
+    def call(name: str, **arguments: Any) -> dict[str, Any]:
+        return rpc(client, "tools/call", {"name": name, "arguments": arguments})
+
+    modes = call("list_writing_modes")
+    assert modes["isError"] is False
+    assert "Nothing is indexed yet" in modes["content"][0]["text"]
+    assert "method learnt (A5, default)" in modes["content"][0]["text"]
+    refused = call("tweak_text", text="football?", mode="chat-direct")
+    assert refused["isError"] is True
+    assert "Nothing was written" in refused["content"][0]["text"]
+    with db.session() as s:
+        compose.index(s)
+    done = call("tweak_text", text="Would you like football?", note="shorter", mode="chat-direct", words=5)
+    assert done["isError"] is False
+    assert done["content"][0]["text"].startswith(
+        "WRITTEN\n\n(Written as Chat with one person, the mode asked for; method learnt"
+    )
+    assert "Make it about 5 words" in prompts(served)[-1]
+    made = call("write_text", prompt="Say yes", source="pitch at 10", answering="Football?", method="plain")
+    assert "the nearest of the person's writing; method plain (A0)" in made["content"][0]["text"]
+    assert "pitch at 10" in prompts(served)[-1]
+    assert call("write_text", prompt="")["isError"] is True

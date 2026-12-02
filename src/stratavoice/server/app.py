@@ -21,6 +21,7 @@ From strata-python: GET /api/health, GET and PUT /api/settings (consent is the `
     GET  /api/uploads/{id}                one upload
     DELETE /api/uploads/{id}              remove an upload, its files and every take cut from it
     GET  /api/takes/page?upload=          the sentences of one upload, in the order said
+    POST /mcp                             the writer as MCP tools (tweak_text, write_text, list_writing_modes)
     /api/jobs...                          strata-python's queue routes (ingest jobs: progress, cancel, retry)
     GET  /api/coverage                    what the recordings cover: phonemes, pairs, stress, length, sentence, style
     POST /api/prompts/write               have the writer add a batch of prompts ({count}), then rank the queue
@@ -61,6 +62,7 @@ from strata_python.tasks.queue import Queue, Worker
 from strata_python.tasks.web import add_jobs
 
 from stratavoice import __version__, coverage, db, ingest, models, settings, studio, system, writer
+from stratavoice.server.mcp_tools import add_mcp
 from stratavoice.writing import compose, corpus, pilot
 from stratavoice.writing import source as writing_source
 
@@ -346,6 +348,7 @@ def create_app(worker: bool = True) -> FastAPI:
     def delete_writing_pilot_pair(pair_id: int, s: DbSession) -> pilot.PairOut:
         return pilot.answer(s, pair_id, None, None)
 
+    add_mcp(app, lambda: Session(records.engine()), source)
     add_jobs(app, queue)
     web.add_web(app, STATIC, LANDING)  # last: its catch-all serves the web app at every other path
     return app
