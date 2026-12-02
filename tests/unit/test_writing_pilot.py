@@ -959,7 +959,9 @@ def test_long_replies_are_their_own_medium_learnt_from_long_pieces_only(
     asks = [j["params"]["prompt"] for j in served.jobs if j["params"].get("system") == pilot.DRAFT_SYSTEM]
     assert any("a personal email, a longer one: a few paragraphs" in a for a in asks)
     assert any("Subject: Tickets" in a for a in asks)  # a long mail keeps its subject
-    assert any("a comment on a forum (Reddit), a longer one" in a and "Not known: write it from the brief" in a for a in asks)
+    assert any(
+        "a comment on a forum (Reddit), a longer one" in a and "Not known: write it from the brief" in a for a in asks
+    )
     assert {r.medium for r in pilot.results(db_session)} == {None, pilot.LONG}
 
     learn.embed(db_session, src.engine)
