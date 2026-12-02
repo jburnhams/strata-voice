@@ -2,6 +2,15 @@
 
 Newest first, grouped by day. One entry per change, in the same commit or PR as the change.
 
+## 2026-12-02
+
+**strata-voice: publish verified studio takes to strata-models' shared voice store (branch `feat/voice-store-exemplars`)**
+Stage 4C of the audio decomposition and speaker identification pipeline: studio takes judged `good` in `strata-voice` can now seed verified voice exemplars in `strata-models`' shared voice store (`/api/voices/...`), enabling cross-app speaker identification in `strata-reels`.
+- `src/stratavoice/exemplars.py` **new**: `select_studio_exemplars`, `publish_exemplars` (materialises take metadata and releases the DB read transaction before making remote HTTP calls; idempotent on `ref='take:<id>'`).
+- `src/stratavoice/cli.py`: `publish-voices --identity-id ID [--limit N] [--model KEY] [--json]`.
+- `tests/unit/test_exemplars.py` **new**: real-HTTP loopback `http_server` tests covering clip enrollment, confirmation batching, empty selection, and the CLI command.
+- `README.md`, `CHANGELOG.md`.
+
 ## 2026-12-01
 
 **strata-voice: A5 copies the person's layout, not only their words (branch `claude/project-thread-l0qkez`)**

@@ -54,9 +54,12 @@ def publish_exemplars(
     model: str | None = None,
 ) -> PublishSummary:
     """Index up to `limit` clean studio takes into strata-models' shared voice store and confirm them for
-    `identity_id` in one undoable batch. Idempotent on `ref='take:<id>'`."""
+    `identity_id` in one undoable batch. Idempotent on `ref='take:<id>'`.
+
+    Materialises take metadata and releases the database read transaction before making remote HTTP calls so slow
+    embedding jobs never hold an idle Postgres transaction open."""
     takes = select_studio_exemplars(db, limit=limit)
-    clip_ids: list[int] = []
+    payloads: list[dict[str, Any]] = []
     skipped = 0
     for take in takes:
         try:
@@ -67,18 +70,25 @@ def publish_exemplars(
         clip_span: list[float] | None = None
         if take.speech_start is not None and take.speech_end is not None and take.speech_end > take.speech_start:
             clip_span = [float(take.speech_start), float(take.speech_end)]
-        body: dict[str, Any] = {
-            "app": APP,
-            "ref": f"take:{take.id}",
-            "path": os.path.abspath(path),
-            "clip": clip_span,
-            "duration_s": round(_take_duration(take), 3),
-            "taken_at": take.created.timestamp(),
-            "source_kind": "studio",
-            "metadata": {"prompt_id": take.prompt_id, "take_id": take.id, "sha256": take.sha256},
-            "model": model,
-            "priority": "low",
-        }
+        payloads.append(
+            {
+                "app": APP,
+                "ref": f"take:{take.id}",
+                "path": os.path.abspath(path),
+                "clip": clip_span,
+                "duration_s": round(_take_duration(take), 3),
+                "taken_at": take.created.timestamp(),
+                "source_kind": "studio",
+                "metadata": {"prompt_id": take.prompt_id, "take_id": take.id, "sha256": take.sha256},
+                "model": model,
+                "priority": "low",
+            }
+        )
+    # Release the read transaction before remote embedding calls (shared Postgres terminates transactions idle > 2 min).
+    db.rollback()
+
+    clip_ids: list[int] = []
+    for body in payloads:
         stored = sm.request("POST", "/api/voices/clips", body, timeout=300.0)
         clip_ids.append(int(stored["id"]))
 
