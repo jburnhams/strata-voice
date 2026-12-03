@@ -448,6 +448,7 @@ def test_the_writer_is_also_an_mcp_server(client: TestClient, writing_source: So
     assert "Nothing was written" in refused["content"][0]["text"]
     with db.session() as s:
         compose.index(s)
+    assert "Nothing is indexed" not in call("list_writing_modes")["content"][0]["text"]
     done = call("tweak_text", text="Would you like football?", note="shorter", mode="chat-direct", words=5)
     assert done["isError"] is False
     assert done["content"][0]["text"].startswith(

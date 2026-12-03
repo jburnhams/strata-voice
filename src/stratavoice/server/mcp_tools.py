@@ -15,61 +15,54 @@ origins, like the rest of the app (no login by decision, docs/deploying.md: remo
 
 from __future__ import annotations
 
-from collections.abc import Callable
-from typing import Any
+from collections.abc import Callable, Sequence
 
 from fastapi import FastAPI
+from pydantic import BaseModel, ConfigDict, Field
+from pydantic.config import JsonDict
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session
 from strata_python.clients import models as sm
-from strata_python.mcp import McpServer, tool_err, tool_ok
+from strata_python.mcp import McpServer
 
 from stratavoice import __version__
 from stratavoice.writing import compose, strategies
 
 MODES = [compose.AUTO, *compose.MODES]
-COMMON: dict[str, Any] = {
-    "mode": {
-        "type": "string",
-        "enum": MODES,
-        "description": "Which of the person's writing to learn from: a corpus medium, or 'auto' (the default) to "
-        "let the nearest pieces of their writing decide. See list_writing_modes.",
-    },
-    "words": {"type": "integer", "minimum": 1, "maximum": 5000, "description": "The length wanted, in words."},
-    "method": {
-        "type": "string",
-        "enum": list(strategies.NAMES),
-        "description": "How the model is asked; omit for the server's default (the best so far).",
-    },
-}
 
 
-def _schema(properties: dict[str, Any], required: list[str]) -> dict[str, Any]:
-    return {
-        "type": "object",
-        "properties": {**properties, **COMMON},
-        "required": required,
-        "additionalProperties": False,
-    }
+def _enum(values: Sequence[str]) -> JsonDict:
+    return {"enum": [*values]}
 
 
-def _text(args: dict[str, Any], key: str) -> str:
-    v = args.get(key)
-    return v if isinstance(v, str) else ""
+class _Args(BaseModel):
+    """What every writing tool takes besides its own text."""
 
-
-def _request(task: compose.Task, args: dict[str, Any]) -> compose.ComposeIn:
-    words = args.get("words")
-    return compose.ComposeIn(
-        task=task,
-        text=_text(args, "text"),
-        prompt=_text(args, "note" if task == "tweak" else "prompt"),
-        source=_text(args, "source"),
-        answering=_text(args, "answering"),
-        medium=_text(args, "mode") or compose.AUTO,
-        words=words if isinstance(words, int) and not isinstance(words, bool) else None,
-        strategy=_text(args, "method") or None,
+    model_config = ConfigDict(extra="forbid")
+    # The choices are in the schema (`enum`); compose.compose refuses any other with a sentence naming them.
+    mode: str = Field(
+        compose.AUTO,
+        json_schema_extra=_enum(MODES),
+        description="Which of the person's writing to learn from: a corpus medium, or 'auto' (the default) to let the "
+        "nearest pieces of their writing decide. See list_writing_modes.",
     )
+    words: int | None = Field(None, ge=1, le=5000, description="The length wanted, in words.")
+    method: str | None = Field(
+        None,
+        json_schema_extra=_enum(strategies.NAMES),
+        description="How the model is asked; omit for the server's default (the best so far).",
+    )
+
+
+class TweakArgs(_Args):
+    text: str = Field(description="The finished text to rewrite.")
+    note: str = Field("", description="Optional: what to change as well, e.g. 'shorter'.")
+
+
+class WriteArgs(_Args):
+    prompt: str = Field(description="What to write, e.g. 'Say yes to Saturday and ask what time'.")
+    source: str = Field("", description="Optional material to draw on: facts, notes, pasted text.")
+    answering: str = Field("", description="Optional: the message being replied to.")
 
 
 def add_mcp(
@@ -78,18 +71,21 @@ def add_mcp(
     """Mount the writer's tools at `path`. `session` makes a database session for one call, `source` the engine the
     message context is read from."""
     server = McpServer(name="strata-voice", version=__version__)
+    refused = (ValueError, sm.Unavailable, sm.JobFailed, TimeoutError)  # each says what to do; nothing was written
 
-    def run(task: compose.Task, args: dict[str, Any]) -> dict[str, Any]:
+    def run(req: compose.ComposeIn) -> str:
         try:
-            req = _request(task, args)
             with session() as s:
                 got = compose.compose(s, source(), req)
-        except (ValueError, sm.Unavailable, sm.JobFailed, TimeoutError) as e:
-            return tool_err(f"{e} Nothing was written.")
+        except refused as e:
+            raise ValueError(f"{e} Nothing was written.") from None
         how = "chosen as the nearest of the person's writing" if got.chosen == "nearest" else "the mode asked for"
-        return tool_ok(f"{got.text}\n\n(Written as {got.label}, {how}; method {got.strategy} ({got.arm}).)")
+        return f"{got.text}\n\n(Written as {got.label}, {how}; method {got.strategy} ({got.arm}).)"
 
-    def modes(_args: dict[str, Any]) -> dict[str, Any]:
+    @server.tool(annotations={"readOnlyHint": True})
+    def list_writing_modes() -> str:
+        """List the modes the writer can write in (the person's own corpus media, each with how many of its pieces
+        are indexed) and the methods it can use. Call it to pick a `mode` for tweak_text or write_text."""
         with session() as s:
             info = compose.info(s)
         lines = [f"{m.medium}: {m.label}, {m.indexed} of {m.pieces} pieces indexed" for m in info.modes]
@@ -97,50 +93,34 @@ def add_mcp(
             f"method {st.name} ({st.arm}{', default' if st.name == info.default else ''}): {st.description}"
             for st in info.strategies
         ]
-        ready = sum(m.indexed for m in info.modes)
-        if not ready:
+        if not sum(m.indexed for m in info.modes):
             lines.append("Nothing is indexed yet: run `strata-voice writing compose index` before writing.")
-        return tool_ok("\n".join(lines))
+        return "\n".join(lines)
 
-    server.register_tool(
-        "list_writing_modes",
-        "List the modes the writer can write in (the person's own corpus media, each with how many of its pieces are "
-        "indexed) and the methods it can use. Call it to pick a `mode` for tweak_text or write_text.",
-        {"type": "object", "properties": {}, "additionalProperties": False},
-        modes,
-        annotations={"readOnlyHint": True},
-    )
-    server.register_tool(
-        "tweak_text",
-        "Rewrite a finished text so it reads as the person wrote it, in their wording, length, punctuation and layout, "
-        "keeping everything it says. Uses their own nearest writing as examples. The text goes to a cloud model.",
-        _schema(
-            {
-                "text": {"type": "string", "description": "The finished text to rewrite."},
-                "note": {"type": "string", "description": "Optional: what to change as well, e.g. 'shorter'."},
-            },
-            ["text"],
-        ),
-        lambda args: run("tweak", args),
-        annotations={"readOnlyHint": True, "openWorldHint": True},
-    )
-    server.register_tool(
-        "write_text",
-        "Write new text as the person would write it, from a prompt and optional source material. Nothing outside the "
-        "prompt and material is invented. Uses their own nearest writing as examples. Inputs go to a cloud model.",
-        _schema(
-            {
-                "prompt": {
-                    "type": "string",
-                    "description": "What to write, e.g. 'Say yes to Saturday and ask what time'.",
-                },
-                "source": {"type": "string", "description": "Optional material to draw on: facts, notes, pasted text."},
-                "answering": {"type": "string", "description": "Optional: the message being replied to."},
-            },
-            ["prompt"],
-        ),
-        lambda args: run("create", args),
-        annotations={"readOnlyHint": True, "openWorldHint": True},
-    )
+    @server.tool(input=TweakArgs, annotations={"readOnlyHint": True, "openWorldHint": True})
+    def tweak_text(a: TweakArgs) -> str:
+        """Rewrite a finished text so it reads as the person wrote it, in their wording, length, punctuation and
+        layout, keeping everything it says. Uses their own nearest writing as examples. The text goes to a cloud
+        model."""
+        return run(
+            compose.ComposeIn(task="tweak", text=a.text, prompt=a.note, medium=a.mode, words=a.words, strategy=a.method)
+        )
+
+    @server.tool(input=WriteArgs, annotations={"readOnlyHint": True, "openWorldHint": True})
+    def write_text(a: WriteArgs) -> str:
+        """Write new text as the person would write it, from a prompt and optional source material. Nothing outside
+        the prompt and material is invented. Uses their own nearest writing as examples. Inputs go to a cloud model."""
+        return run(
+            compose.ComposeIn(
+                task="create",
+                prompt=a.prompt,
+                source=a.source,
+                answering=a.answering,
+                medium=a.mode,
+                words=a.words,
+                strategy=a.method,
+            )
+        )
+
     server.mount(app, path=path)
     return server

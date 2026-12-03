@@ -853,7 +853,7 @@ def test_each_learning_step_names_what_failed_and_a_rerun_does_only_that(
     answered(writing_source, row(db_session, "chat-direct", "train", REPLY + " about the boiler", recipient=None))
     row(db_session, "chat-direct", "train", REPLY + " answering nothing we have")
     served.results["text-embed"] = {"vectors": []}
-    with pytest.raises(pilot.PilotFailed, match="one vector per text"):
+    with pytest.raises(pilot.PilotFailed, match="without one vector for each"):
         learn.embed(db_session, writing_source.engine)
     served.results["text-embed"] = lambda p: {"vectors": [vector(t) for t in p["texts"]]}
     learn.embed(db_session, writing_source.engine)
@@ -910,3 +910,19 @@ def test_the_learnt_prompt_leaves_out_what_it_does_not_have(db_session: Session)
     assert "Them: Boiler fixed?" in bare
     w = row(db_session, "chat-direct", "train")
     assert "<answered>" not in learn.model_prompt(task, [(w, None)], [], [])
+
+
+def test_embedding_says_when_strata_models_is_down_or_too_slow(
+    db_session: Session, writing_source: Source, served: FakeModels, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    served.down = True
+    with pytest.raises(sm.Unavailable, match="the replies could not be embedded: start it"):
+        learn._vectors(["a"])  # pyright: ignore[reportPrivateUsage]
+    served.down = False
+
+    def slow(*args: object, **kwargs: object) -> object:
+        raise TimeoutError
+
+    monkeypatch.setattr(sm, "embed_text", slow)  # the clock is the true external here
+    with pytest.raises(pilot.PilotFailed, match="took too long, so the replies could not be embedded"):
+        learn._vectors(["a"])  # pyright: ignore[reportPrivateUsage]

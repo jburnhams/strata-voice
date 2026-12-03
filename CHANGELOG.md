@@ -2,6 +2,15 @@
 
 Newest first, grouped by day. One entry per change, in the same commit or PR as the change.
 
+## 2026-12-03
+
+**strata-voice: move onto strata-python 0.4.2 (`embed_text`, `McpServer.tool`) (branch `claude/project-thread-t3xqoh`)**
+Jonathan: "update to strata-python". The writer's companion strata-python PR (#126) is released in 0.4.2, so the two things it was waiting for are done.
+- `pyproject.toml`, `uv.lock`: `strata-python[db]>=0.4.2,<0.5`.
+- `src/stratavoice/writing/learn.py`: `_vectors` calls `embed_text` (batching, one model for every batch, one vector per text checked) instead of its own loop, and keeps the sentences it already gave a down, slow or failing strata-models. `pilot.py`'s own embedding loop is left as it is (the corpus thread is changing that file).
+- `src/stratavoice/server/mcp_tools.py`: the three tools are written with `@server.tool` and pydantic input models (the schema and the argument checks come from them), so no hand-written JSON schemas or argument parsing; the tool names, schemas' choices and answers are the same.
+- `tests/unit/test_writing_pilot.py`, `tests/unit/test_writing_compose.py`: the changed sentence for a wrong vector count, strata-models down or slow while embedding, and the indexed answer of `list_writing_modes`.
+
 ## 2026-12-02
 
 **strata-voice: the writer, text in the person's style (branch `claude/project-thread-t3xqoh`)**
