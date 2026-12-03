@@ -23,6 +23,8 @@ the shared database (`unified.my_writing`, `unified.messages_all`, `unified.emai
   assistant_since    the day the person may have started writing with AI help (YYYY-MM-DD); what they wrote from then
                      on is marked `assisted` and kept out of the reference for their voice. Blank (the default: the owner wrote
                      their mail and chats without it, 2026-11-28) marks nothing.
+  writer_strategy    how the writer (Write screen, `writing write`) asks the model: a name from
+                     writing/strategies.py, the learnt arm by default. A request can name another.
 
 The file handling, precedence, validation and the `GET`/`PUT /api/settings` routes are
 [strata_python.settings](https://github.com/jburnhams/strata-python); this module only declares the app's settings."""
@@ -32,6 +34,8 @@ import os
 import re
 
 from strata_python.settings import Setting, Settings, absolute_path, iso_date, whole_between
+
+from stratavoice.writing import strategies
 
 # A table or view name, optionally schema-qualified: the only shape the writing settings may take, as they are put
 # into SQL (a bound parameter cannot name a table).
@@ -62,6 +66,7 @@ SETTINGS = Settings(
         Setting("writing_emails", default="unified.emails_all", normalise=table_name),
         # ChatGPT's public release: before it, nothing the person sent can have been written with an assistant's help.
         Setting("assistant_since", default="", normalise=iso_date(allow_blank=True)),
+        Setting("writer_strategy", default=strategies.DEFAULT, choices=strategies.NAMES),
     ],
     numbers=True,
 )

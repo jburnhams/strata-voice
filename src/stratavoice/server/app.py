@@ -21,6 +21,7 @@ From strata-python: GET /api/health, GET and PUT /api/settings (consent is the `
     GET  /api/uploads/{id}                one upload
     DELETE /api/uploads/{id}              remove an upload, its files and every take cut from it
     GET  /api/takes/page?upload=          the sentences of one upload, in the order said
+    POST /mcp                             the writer as MCP tools (tweak_text, write_text, list_writing_modes)
     /api/jobs...                          strata-python's queue routes (ingest jobs: progress, cancel, retry)
     GET  /api/coverage                    what the recordings cover: phonemes, pairs, stress, length, sentence, style
     POST /api/prompts/write               have the writer add a batch of prompts ({count}), then rank the queue
@@ -30,6 +31,9 @@ From strata-python: GET /api/health, GET and PUT /api/settings (consent is the `
     GET  /api/writing/page?after=&limit=&medium=&year=&trivial=   one page of it, newest first
     GET  /api/writing/check?medium=       the rows of a medium's cleaning sample not checked yet
     POST /api/writing/{id}/check          mark how a row was cleaned ({verdict}); DELETE clears the mark
+    GET  /api/writing/compose             the writer's modes (your writing's media, with how much is indexed) and strategies
+    POST /api/writing/compose             tweak a finished text, or write from a prompt and material, in your style
+                                          ({task, text, prompt, source, answering, medium, words, strategy})
     GET  /api/writing/pilot               step 2's pilot: tasks per medium, drafts, pairs judged, results by contrast
     GET  /api/writing/pilot/pairs?limit=  the next pairs to judge, blind (left and right, never which arm)
     POST /api/writing/pilot/pairs/{id}    answer a pair ({send, like}: left, right, tie or neither); DELETE clears it
@@ -48,6 +52,7 @@ from typing import Annotated, Any
 
 from fastapi import FastAPI, Query, Request
 from fastapi.responses import FileResponse, PlainTextResponse
+from sqlalchemy import Engine
 from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 from strata_python import web
@@ -57,7 +62,9 @@ from strata_python.tasks.queue import Queue, Worker
 from strata_python.tasks.web import add_jobs
 
 from stratavoice import __version__, coverage, db, ingest, models, settings, studio, system, writer
-from stratavoice.writing import corpus, pilot
+from stratavoice.server.mcp_tools import add_mcp
+from stratavoice.writing import compose, corpus, pilot
+from stratavoice.writing import source as writing_source
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 STATIC = os.path.join(HERE, "static")
@@ -121,6 +128,17 @@ def create_app(worker: bool = True) -> FastAPI:
         return queues[0]
 
     app.state.queue = queue
+    sources: list[tuple[Engine, bool]] = []  # (engine, whether the writer made it, so it disposes of it)
+
+    def source() -> Engine:
+        # Where the writer reads message context from (`writing_url`, else the app's own database): one engine for
+        # the server's life, made on first use and disposed with the app, not one pool per request.
+        if not sources:
+            own = records.engine()
+            made = writing_source.engine(own)
+            sources.append((made, made is not own))
+        return sources[0][0]
+
     inner = app.router.lifespan_context
 
     @contextlib.asynccontextmanager
@@ -142,6 +160,8 @@ def create_app(worker: bool = True) -> FastAPI:
         finally:
             if running is not None:
                 await run_in_threadpool(running.stop, 10.0)
+            if sources and sources[0][1]:
+                sources[0][0].dispose()
 
     app.router.lifespan_context = lifespan
 
@@ -303,6 +323,15 @@ def create_app(worker: bool = True) -> FastAPI:
     def delete_writing_check(writing_id: int, s: DbSession) -> corpus.WritingOut:
         return corpus.check(s, writing_id, None)
 
+    @app.get("/api/writing/compose")
+    def get_writing_compose(s: DbSession) -> compose.WriterInfo:
+        return compose.info(s)
+
+    @app.post("/api/writing/compose")
+    def post_writing_compose(body: compose.ComposeIn, s: DbSession) -> compose.Composed:
+        # A plain `def`, so it runs on a worker thread: the model takes seconds to a minute and the loop serves others.
+        return compose.compose(s, source(), body)
+
     @app.get("/api/writing/pilot")
     def get_writing_pilot(s: DbSession) -> pilot.PilotSummary:
         return pilot.summary(s)
@@ -319,6 +348,7 @@ def create_app(worker: bool = True) -> FastAPI:
     def delete_writing_pilot_pair(pair_id: int, s: DbSession) -> pilot.PairOut:
         return pilot.answer(s, pair_id, None, None)
 
+    add_mcp(app, lambda: Session(records.engine()), source)
     add_jobs(app, queue)
     web.add_web(app, STATIC, LANDING)  # last: its catch-all serves the web app at every other path
     return app

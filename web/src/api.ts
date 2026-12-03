@@ -32,6 +32,9 @@ export type Writing = Schema<'WritingOut'>
 export type WritingPage = Schema<'Page_WritingOut_'>
 export type WritingSummary = Schema<'WritingSummary'>
 export type MediumCount = Schema<'MediumCount'>
+export type WriterInfo = Schema<'WriterInfo'>
+export type ComposeIn = Schema<'ComposeIn'>
+export type Composed = Schema<'Composed'>
 export type PilotSummary = Schema<'PilotSummary'>
 export type Pair = Schema<'PairOut'>
 export type ContrastResult = Schema<'ContrastResult'>
@@ -57,6 +60,8 @@ export const keys = {
   writingPage: ['writing', 'page'],
   writingCheck: ['writing', 'check'],
   // Under `writing`, so answering a pair refreshes the pilot's counts and its next pairs together.
+  // Under `writing`, so indexing or a build refreshes which modes are ready.
+  writer: ['writing', 'compose'],
   pilot: ['writing', 'pilot'],
   pilotPairs: ['writing', 'pilot', 'pairs'],
   job: (id: number | string) => ['jobs', String(id)] as const,

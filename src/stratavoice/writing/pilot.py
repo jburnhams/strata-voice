@@ -331,9 +331,13 @@ def _between_calls(db: Session) -> Generator[None]:
         db.expire_on_commit = before
 
 
-def _call(role: str, params: dict[str, Any], what: str, model: str | None = None) -> tuple[sm.Json, str]:
+def _call(
+    role: str, params: dict[str, Any], what: str, model: str | None = None, priority: sm.Priority = "normal"
+) -> tuple[sm.Json, str]:
+    """One job and its result. `priority` "high" is for a person waiting (the writer): strata-models answers it at once
+    and never as a half-price batch; the pilot's own work is `normal`."""
     try:
-        result, made = sm.run_with_provenance(role, params, APP, model=model, timeout=WAIT_SECONDS)
+        result, made = sm.run_with_provenance(role, params, APP, priority, model, WAIT_SECONDS)
     except sm.Unavailable as e:
         raise sm.Unavailable(f"strata-models is not running, so {what}: start it and try again. ({e})") from None
     except TimeoutError:

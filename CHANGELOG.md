@@ -2,6 +2,40 @@
 
 Newest first, grouped by day. One entry per change, in the same commit or PR as the change.
 
+## 2026-12-03
+
+**strata-voice: a strict revision no longer keeps the `<text>` tags (branch `claude/writer-revise-tags`)**
+Found redrafting jonathanburnhams.com's Code page with the deployed writer: rom-scout's revision came back wrapped in the `<text>` tags the text was sent in.
+- `src/stratavoice/writing/compose.py`: `_revise` strips a wrapping `<text>`…`</text>` (`WRAPPED`), and `REVISE_SYSTEM` asks for the text without them.
+- `tests/unit/test_writing_compose.py`: a tagged revision.
+
+**strata-voice: the writer writes from a brief (facts, audience, purpose, tone), checks what it adds, and has a web page mode (branch `claude/writer-facts`)**
+Jonathan, after using the writer for his homepage: "alter the generate mode to take a list of facts and an audience / purpose / premise", "do all" of: separate brief fields, a check for added claims, a published setting, a long-form mode; "for the embeddings look up then I think use facts too as that may find domain specific comparators as well". Prompt version `2026-12-03`.
+- `src/stratavoice/writing/compose.py`: `ComposeIn.facts`, `audience`, `purpose`, `tone`, `published`, `check`, `strict` (a create needs a prompt, facts or a purpose; `check()` is now `validate_request()`, since `check` is a field); the facts and purpose go into the search query; **new** mode `web` (`POOLS`: longer pieces of personal email, social, forum, review; `MEDIA` is the corpus's own media, what is indexed); `FACTS_RULE`, `PUBLISHED`, `TONES`; the no-invention rule also names reasons, motives and benefits; **new** `CHECK_SYSTEM`/`REVISE_SYSTEM`, `parse_added`, `Added`, and `Composed.checked`, `added`, `revised` (a failed check leaves the text unchecked); the cost is every call's.
+- `src/stratavoice/writing/strategies.py`: `PROMPT` 2026-12-03.
+- `src/stratavoice/cli.py`: `writing compose create` takes `--fact` (repeat), `--facts FILE`, `--audience`, `--purpose`, and the prompt is optional; both jobs take `--tone`, `--published`, `--no-check`, `--strict`; what was added is printed after the text.
+- `src/stratavoice/server/mcp_tools.py`: `write_text` takes `facts`, `audience`, `purpose`; both writing tools take `tone`, `published`, `strict`; what was added is named after the text.
+- `web/src/screens/WriteScreen.tsx`: the create tab is "Write from facts" (facts, who it is for, what it is for, then the optional prompt, material and message); a Tone field (URL param `tone`) and "For strangers to read" and "Take out anything it was not given" checkboxes; the result says whether it was checked and lists what it added (**new** `Added`). `web/src/mocks/writing-sample.ts` (the web mode; a facts request adds a selling line the check lists), `web/openapi.json`, `web/src/api.generated.ts`, `web/tests/integration/WriteScreen.test.tsx`.
+- `tests/unit/test_writing_compose.py`: the brief and the search by facts, the web pool, `parse_added`, listing and taking out additions, an unreadable check, the CLI and MCP options.
+- `docs/written-voice.md`, `AGENTS.md`.
+- Review fixes: a revision that comes back empty or unchanged no longer reports the parts as taken out (`_revise` returns None); a check whose entries cannot be read is unchecked, not an all-clear (`parse_added`); only a list mark (dash, star or bullet and a space) is taken off a fact, so "-5 degrees" keeps its sign; `Mode.pooled` marks the web mode, whose pieces the Write screen's headline no longer counts twice.
+
+**strata-voice: the writer takes a choice of model, and a waiting person's requests go at high priority (branch `claude/project-thread-t3xqoh`)**
+Jonathan: "it should allow a choice of model to use", "strata-models should have an endpoint listing them", and "requests from UI should be submitted to strata models as high priority, not batch". Companion PRs: strata-models `GET /api/roles/{role}/models`, strata-python `clients.models.role_models`. **Correction to the first writer PR:** its write call went in at normal priority, which strata-models queues in bulk and, for a Claude model, sends through the batch API (minutes, half price); it is now high.
+- `src/stratavoice/writing/compose.py`: `ComposeIn.model` (a strata-models key; blank: the strategy's, else the role's default), `WriterInfo.models` (**new** `WriterModel`: key, name, kind, whether the text leaves this machine, default; empty when strata-models is down), and the write call and the request's embeddings at high priority.
+- `src/stratavoice/writing/pilot.py` (`_call` takes a priority), `src/stratavoice/writing/learn.py` (`_vectors` takes one): the pilot and the index stay normal.
+- `src/stratavoice/cli.py` (`writing compose tweak|create --model KEY`, `modes` lists the models), `src/stratavoice/server/mcp_tools.py` (a `model` argument, and `list_writing_modes` lists them).
+- `web/src/screens/WriteScreen.tsx`: a Model field (URL param `model`, the default's name shown, a note when the text goes to a provider; hidden when none are listed); `web/src/mocks/`, `web/openapi.json`, `web/src/api.generated.ts`, `web/tests/integration/WriteScreen.test.tsx`, the Write baselines (**changed**: the new field; the three fields are narrower so they stay on one row).
+- `tests/unit/test_writing_compose.py`, `docs/written-voice.md`.
+
+**strata-voice: move onto strata-python 0.4.2 (`embed_text`, `McpServer.tool`) (branch `claude/project-thread-t3xqoh`)**
+Jonathan: "update to strata-python". The writer's companion strata-python PR (#126) is released in 0.4.2, so the two things it was waiting for are done.
+- `pyproject.toml`, `uv.lock`: `strata-python[db]>=0.4.2,<0.5`.
+- `src/stratavoice/writing/learn.py`: `_vectors` calls `embed_text` (batching, one model for every batch, one vector per text checked) instead of its own loop, and keeps the sentences it already gave a down, slow or failing strata-models. `pilot.py`'s own embedding loop is left as it is (the corpus thread is changing that file).
+- `src/stratavoice/server/mcp_tools.py`: the three tools are written with `@server.tool` and pydantic input models (the schema and the argument checks come from them), so no hand-written JSON schemas or argument parsing; the tool names, schemas' choices and answers are the same.
+- `src/stratavoice/writing/compose.py`: the transaction from the mode vote is committed before the message answered is embedded (the shared Postgres ends one idle for 2 minutes; found in review).
+- `tests/unit/test_writing_pilot.py`, `tests/unit/test_writing_compose.py`: the changed sentence for a wrong vector count, strata-models down or slow while embedding, and the indexed answer of `list_writing_modes`.
+
 ## 2026-12-02
 
 **strata-voice: the sealed set is a share of the threads, not the newest year (branch `claude/project-thread-l0qkez`)**
@@ -19,6 +53,28 @@ Jonathan asked whether his Reddit posts and longer LLM requests were used, the l
 - `web/src/api.ts`: `mediumName` names `long` and a long task's medium.
 - `tests/unit/test_writing_pilot.py`: the existing tests count the short media (`short_media`); a new test draws, drafts, learns and exports long replies from long pieces only, with a forum comment as an example and as a task on its brief alone. `web/tests/unit/writing.test.ts`: the names.
 - `docs/written-voice.md`, `AGENTS.md`.
+
+**strata-voice: the writer, text in the person's style (branch `claude/project-thread-t3xqoh`)**
+Jonathan: "take either finished text to tweak, or a prompt and source material, then output text in my style. Optional selection for different modes based on how we've categorised my corpus. I think should embeddings lookup from existing text and take that into account as then can use any specific topic specific nuances I have", ready to update with new results; then "make any change in strata-python and react needed". The pilot's learnt arm (A5) is the method, made a tool; what it is shown is data, so a better result is an edit, not a rewrite.
+- `src/stratavoice/writing/strategies.py` **new**: `Strategy` (examples, situation search, rules, layout, negatives, splits, model) and `STRATEGIES` named for the pilot arm each reproduces (`learnt` A5, `situation` A3, `topic` A2, `plain` A0); `PROMPT`, the wording's version, carried on every result.
+- `src/stratavoice/writing/compose.py` **new**: `index` (embeds every medium's usable training and dev pieces into `writing_vectors` as kind `reply`, beside the pilot's, again only where a text changed), `compose` (tweak or create: nearest pieces by topic and, with a message being answered, by what they answered; the medium's learnt rules, measured layout and two told-apart imitations; one `write` call; nothing stored), `info` (modes with pieces and indexed counts). Modes are the corpus's eight media; `auto` lets the nearest 25 pieces vote and the result says so. The corpus has no tone label (formal, trolling), so that is not a mode.
+- `src/stratavoice/settings.py`: **new** setting `writer_strategy` (default `learnt`); a request can name another.
+- `src/stratavoice/server/app.py`: `GET` and `POST /api/writing/compose`; the writing source engine is made once and disposed with the app. `web/openapi.json`, `web/src/api.generated.ts` regenerated.
+- `src/stratavoice/cli.py`: `writing compose index|modes|tweak|create`.
+- `web/src/screens/WriteScreen.tsx` **new** (route `/write`, nav "Write"): tweak and create tabs, mode and method in the URL, the result with what it learnt from; `web/src/mocks/`, `web/stories/write.stories.tsx` **new**, `web/tests/integration/WriteScreen.test.tsx` **new**, `web/strata-visual.config.ts`.
+- Review fixes: both Write tabs stay mounted (the other hidden) so a draft and a result survive a tab switch; a tweak found by `answering` is never shown its own text as an example (`writing/compose.py`, `tests/unit/test_writing_compose.py`, `web/tests/integration/WriteScreen.test.tsx`).
+- `tests/unit/test_writing_compose.py` **new**.
+- Visual baselines: every screen's changed (the nav gained a "Write" item and the rows below it moved; the diffs show only the nav), the `write` ones are **new**. Written by the Chromium on hand (158, the committed ones by 159): run `update-visual-baselines.yml` on the branch if CI differs.
+- `docs/written-voice.md`, `AGENTS.md`, `README.md`.
+- `src/stratavoice/server/mcp_tools.py` **new**: the writer as an MCP server at `/mcp` through strata-python's `McpServer` (`tweak_text`, `write_text`, `list_writing_modes`, one text block each, errors as `isError` sentences); mounted in `server/app.py`. The HTTP API is the same `compose` route. `pyproject.toml`, `uv.lock`: strata-python `>=0.4,<0.5` (0.4.0 has `mcp`; 0.3.0 had no breaking line in its changelog). `tests/unit/test_writing_compose.py`: the tools over JSON-RPC.
+- Companion: strata-python PR for `clients.models.embed_text` (the batching loop `learn._vectors` carries); switch to it once released. A copy-to-clipboard button is raised as a strata-react issue; the screen uses an `AsyncButton` meanwhile.
+
+**strata-voice: publish verified studio takes to strata-models' shared voice store (branch `feat/voice-store-exemplars`)**
+Stage 4C of the audio decomposition and speaker identification pipeline: studio takes judged `good` in `strata-voice` can now seed verified voice exemplars in `strata-models`' shared voice store (`/api/voices/...`), enabling cross-app speaker identification in `strata-reels`.
+- `src/stratavoice/exemplars.py` **new**: `select_studio_exemplars`, `publish_exemplars` (materialises take metadata and releases the DB read transaction before making remote HTTP calls; idempotent on `ref='take:<id>'`).
+- `src/stratavoice/cli.py`: `publish-voices --identity-id ID [--limit N] [--model KEY] [--json]`.
+- `tests/unit/test_exemplars.py` **new**: real-HTTP loopback `http_server` tests covering clip enrollment, confirmation batching, empty selection, and the CLI command.
+- `README.md`, `CHANGELOG.md`.
 
 ## 2026-12-01
 

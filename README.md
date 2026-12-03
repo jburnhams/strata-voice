@@ -21,9 +21,12 @@ uv run strata-voice write --count 40      # have the prompt writer (strata-model
 uv run strata-voice rank                  # order the written prompts by what they would add
 uv run strata-voice pilot                 # the newest session's takes against each scoring threshold, to tune them
 uv run strata-voice ingest talk.m4a       # bring in a recording: level, transcribe, cut into sentences, keep the speaker's
+uv run strata-voice publish-voices --identity-id 1  # publish clean studio takes as verified voice exemplars to strata-models (/api/voices)
 uv run strata-voice writing build         # the written corpus from strata-takeout's views: clean, join, split
 uv run strata-voice writing corpus        # what it holds, by medium and split
 uv run strata-voice writing export -o writing.jsonl   # the pieces as JSON lines, copies and short replies left out
+uv run strata-voice writing compose index        # embed your writing for the writer (the Write screen), once
+uv run strata-voice writing compose tweak draft.txt   # a finished text rewritten in your style; `create "prompt" --source notes.txt` writes one
 uv run strata-voice writing pilot draw               # step 2: reply tasks from dev, then `draft`, `judge`, `results`
 ```
 

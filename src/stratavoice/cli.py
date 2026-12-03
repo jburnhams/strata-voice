@@ -22,7 +22,7 @@ from typing import TYPE_CHECKING, Any
 
 from strata_python import cli as shared
 
-from stratavoice import __version__, coverage, db, ingest, models, phonemes, pilot, settings, studio, writer
+from stratavoice import __version__, coverage, db, exemplars, ingest, models, phonemes, pilot, settings, studio, writer
 
 if TYPE_CHECKING:
     from fastapi import FastAPI
@@ -343,6 +343,110 @@ def cmd_writing_pilot(args: argparse.Namespace) -> int:
     return 0
 
 
+def _read_text(name: str | None) -> str:
+    """A file's text, or standard input for `-` or no name."""
+    if not name or name == "-":
+        return sys.stdin.read()
+    with open(name, encoding="utf8") as f:
+        return f.read()
+
+
+def cmd_writing_compose(args: argparse.Namespace) -> int:
+    from stratavoice.writing import compose
+
+    if args.step == "index":
+        with db.session() as s:
+            got = compose.index(s)
+        print("  added: " + ", ".join(f"{m} {n}" for m, n in got.added.items()) + f"; {got.vectors} vectors in all")
+        return 0
+    if args.step == "modes":
+        with db.session() as s:
+            known = compose.info(s)
+        if args.json:
+            print(json.dumps(known.model_dump(mode="json"), indent=1))
+            return 0
+        for m in known.modes:
+            print(f"  {m.medium:15} {m.label:24} {m.indexed:7} of {m.pieces:7} indexed")
+        for wm in known.models:
+            where = "leaves this machine" if wm.leaves else "stays here"
+            print(f"  model {wm.key:28} {wm.name} ({wm.kind}, {where}){', default' if wm.default else ''}")
+        for st in known.strategies:
+            print(
+                f"  strategy {st.name:10} ({st.arm}{', default' if st.name == known.default else ''}): {st.description}"
+            )
+        return 0
+    if args.step == "tweak":
+        req = compose.ComposeIn(
+            task="tweak", text=_read_text(args.file), prompt=args.note or "", medium=args.medium, words=args.words,
+            strategy=args.strategy, model=args.model, tone=args.tone or "", published=args.published,
+            check=not args.no_check, strict=args.strict,
+        )  # fmt: skip
+    else:
+        facts = list(args.fact or [])
+        if args.facts:
+            facts += _read_text(args.facts).splitlines()  # one a line; list marks and blank lines are tidied away
+        req = compose.ComposeIn(
+            task="create",
+            prompt=args.prompt or "",
+            facts=facts,
+            audience=args.audience or "",
+            purpose=args.purpose or "",
+            tone=args.tone or "",
+            published=args.published,
+            check=not args.no_check,
+            strict=args.strict,
+            source=_read_text(args.source) if args.source else "",
+            answering=_read_text(args.answering) if args.answering else "",
+            medium=args.medium,
+            words=args.words,
+            strategy=args.strategy,
+            model=args.model,
+        )
+    got = _with_source(functools.partial(compose.compose, req=req))
+    if args.json:
+        print(json.dumps(got.model_dump(mode="json"), indent=1))
+        return 0
+    print(got.text)
+    cost = f", ${got.cost_usd:.3f}" if got.cost_usd is not None else ""
+    how = "chosen by you" if got.chosen == "you" else "the nearest of your writing"
+    print(
+        f"\n  {got.label} ({how}); {got.strategy} ({got.arm}), {got.model}{cost}; {len(got.examples)} example(s), "
+        f"{len(got.rules)} habit(s)",
+        file=sys.stderr,
+    )
+    if got.added:
+        print(f"  {'Taken out' if got.revised else 'Added'}, not in what it was given:", file=sys.stderr)
+        for a in got.added:
+            print(f"  - {a.text} ({a.why})" if a.why else f"  - {a.text}", file=sys.stderr)
+    elif got.checked:
+        print("  Checked: it adds nothing it was not given.", file=sys.stderr)
+    return 0
+
+
+def cmd_publish_voices(args: argparse.Namespace) -> int:
+    with db.session() as s:
+        summary = exemplars.publish_exemplars(s, identity_id=args.identity_id, limit=args.limit, model=args.model)
+    if args.json:
+        print(
+            json.dumps(
+                {
+                    "identity_id": summary.identity_id,
+                    "published": summary.published,
+                    "skipped": summary.skipped,
+                    "batch_id": summary.batch_id,
+                    "clip_ids": summary.clip_ids,
+                },
+                indent=1,
+            )
+        )
+        return 0
+    print(
+        f"  published {summary.published} studio take(s) for identity #{summary.identity_id}"
+        f" (skipped {summary.skipped}, batch {summary.batch_id})"
+    )
+    return 0
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="strata-voice")
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -384,6 +488,15 @@ def main(argv: Sequence[str] | None = None) -> int:
     ig = sub.add_parser("ingest", help="bring in found recordings (any format): level, transcribe, cut, judge, keep")
     ig.add_argument("files", nargs="+", metavar="FILE")
     ig.set_defaults(fn=cmd_ingest)
+    pv = sub.add_parser(
+        "publish-voices",
+        help="publish clean studio takes as verified voice exemplars in strata-models' shared voice store",
+    )
+    pv.add_argument("--identity-id", type=int, required=True, help="strata-models identity id for this speaker")
+    pv.add_argument("--limit", type=int, default=exemplars.DEFAULT_LIMIT)
+    pv.add_argument("--model", help="speaker-embedding model key (default: service role default)")
+    pv.add_argument("--json", action="store_true")
+    pv.set_defaults(fn=cmd_publish_voices)
     wr = sub.add_parser("writing", help="the written voice: what you wrote, cleaned and split (writing build first)")
     wsub = wr.add_subparsers(dest="writing", required=True)
     wb = wsub.add_parser("build", help="rebuild it from strata-takeout's views (the split stays as first frozen)")
@@ -411,6 +524,43 @@ def main(argv: Sequence[str] | None = None) -> int:
         "--evals", help="export: strata-models' eval folder (its data folder's evals/), where the dataset and drafts go"
     )
     wp.set_defaults(fn=cmd_writing_pilot)
+    wcm = wsub.add_parser(
+        "compose", help="the writer: tweak a finished text into your style, or write one from a prompt and material"
+    )
+    csub = wcm.add_subparsers(dest="step", required=True)
+    ci = csub.add_parser("index", help="embed every piece of your writing the writer may show (the first run is long)")
+    ci.set_defaults(fn=cmd_writing_compose)
+    cm = csub.add_parser("modes", help="the modes (your writing's media) and strategies, and how much is indexed")
+    cm.add_argument("--json", action="store_true")
+    cm.set_defaults(fn=cmd_writing_compose)
+
+    def writer_options(c: argparse.ArgumentParser) -> None:
+        c.add_argument("--medium", default="auto", help="the mode: auto (the nearest of your writing) or a medium")
+        c.add_argument("--words", type=int, help="the length wanted (default: typical for the mode)")
+        c.add_argument("--strategy", help="a name from `compose modes` (default: the writer_strategy setting)")
+        c.add_argument("--model", help="a strata-models key from `compose modes` (default: the write role's model)")
+        c.add_argument(
+            "--tone", choices=("formal", "semi-informal", "casual"), help="how formal (default: as the mode is)"
+        )
+        c.add_argument("--published", action="store_true", help="for strangers to read: full stops, names spelt right")
+        c.add_argument("--no-check", action="store_true", help="do not list what the text adds that it was not given")
+        c.add_argument("--strict", action="store_true", help="take out what the text adds that it was not given")
+        c.add_argument("--json", action="store_true", help="the whole answer, examples included, as JSON")
+        c.set_defaults(fn=cmd_writing_compose)
+
+    ct = csub.add_parser("tweak", help="rewrite a finished text as you would have written it")
+    ct.add_argument("file", nargs="?", help="the text (default: standard input)")
+    ct.add_argument("--note", help="what to change as well, e.g. 'shorter'")
+    writer_options(ct)
+    cc = csub.add_parser("create", help="write something from a prompt or a list of facts, and optionally material")
+    cc.add_argument("prompt", nargs="?", default="", help="what to write (optional when facts or a purpose are given)")
+    cc.add_argument("--fact", action="append", help="a fact to get across (repeat for each)")
+    cc.add_argument("--facts", metavar="FILE", help="facts to get across, one a line ('-' for standard input)")
+    cc.add_argument("--audience", help="who will read it")
+    cc.add_argument("--purpose", help="what it is for, e.g. 'show what I built without overselling it'")
+    cc.add_argument("--source", metavar="FILE", help="material to use: facts, notes ('-' for standard input)")
+    cc.add_argument("--answering", metavar="FILE", help="the message being answered")
+    writer_options(cc)
     shared.add_set(sub, settings.SETTINGS)
     shared.add_serve(sub, run_server, default_port=8370)
     shared.add_openapi(sub, create_app)

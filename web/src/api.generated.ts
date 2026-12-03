@@ -466,6 +466,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/writing/compose": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Writing Compose */
+        get: operations["get_writing_compose_api_writing_compose_get"];
+        put?: never;
+        /** Post Writing Compose */
+        post: operations["post_writing_compose_api_writing_compose_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/writing/page": {
         parameters: {
             query?: never;
@@ -553,10 +571,37 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/mcp": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Post Mcp */
+        post: operations["post_mcp_mcp_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /**
+         * Added
+         * @description A part of the written text that says something it was not given (`text`, copied from it), and what it adds.
+         */
+        Added: {
+            /** Text */
+            text: string;
+            /** Why */
+            why: string;
+        };
         /**
          * CheckIn
          * @description How a row of the writing was cleaned: one of writing.corpus.VERDICTS.
@@ -564,6 +609,146 @@ export interface components {
         CheckIn: {
             /** Verdict */
             verdict: string;
+        };
+        /**
+         * ComposeIn
+         * @description What to write. `task` "tweak": `text` is the finished text, `prompt` an optional note on what to change ("shorter").
+         *     `task` "create": `prompt` is what to write, `source` the material to use (facts, notes, anything pasted) and
+         *     `answering` the message being answered, if any; `facts` the points to get across (every one used, nothing added),
+         *     `audience` who reads it and `purpose` what it should do for them, each optional (a create needs a prompt, facts or
+         *     a purpose). For both, `tone` how formal (blank: as the mode is), `published` written with care for
+         *     strangers, `check` whether to list what the text adds (`Composed.added`) and `strict` whether to take that out.
+         *     `medium` is one of `MODES` or `auto`; `words` the length
+         *     wanted (blank: the typical length of the person's pieces like it); `strategy` a name from writing/strategies.py
+         *     (blank: the `writer_strategy` setting); `model` a strata-models key from `info().models` that writes it (blank:
+         *     the strategy's, else the `write` role's default).
+         */
+        ComposeIn: {
+            /**
+             * Answering
+             * @default
+             */
+            answering: string;
+            /**
+             * Audience
+             * @default
+             */
+            audience: string;
+            /**
+             * Check
+             * @default true
+             */
+            check: boolean;
+            /** Facts */
+            facts?: string[];
+            /**
+             * Medium
+             * @default auto
+             */
+            medium: string;
+            /** Model */
+            model?: string | null;
+            /**
+             * Prompt
+             * @default
+             */
+            prompt: string;
+            /**
+             * Published
+             * @default false
+             */
+            published: boolean;
+            /**
+             * Purpose
+             * @default
+             */
+            purpose: string;
+            /**
+             * Source
+             * @default
+             */
+            source: string;
+            /** Strategy */
+            strategy?: string | null;
+            /**
+             * Strict
+             * @default false
+             */
+            strict: boolean;
+            /**
+             * Task
+             * @enum {string}
+             */
+            task: "tweak" | "create";
+            /**
+             * Text
+             * @default
+             */
+            text: string;
+            /**
+             * Tone
+             * @default
+             * @enum {string}
+             */
+            tone: "" | "formal" | "semi-informal" | "casual";
+            /** Words */
+            words?: number | null;
+        };
+        /**
+         * Composed
+         * @description The writer's answer: the text, and everything it was made from so the person can judge it: the `medium` it was
+         *     written in and who chose it (`chosen` "you" or "nearest"), the strategy and its pilot arm, the prompt's version,
+         *     the model, the cost when the service says, and the examples, the habits and the layout it was given. `checked`
+         *     says whether the text was checked for additions (false when not asked, or the check could not be read), `added`
+         *     what it found, and `revised` that those parts were taken out (`strict`).
+         */
+        Composed: {
+            /** Added */
+            added: components["schemas"]["Added"][];
+            /** Arm */
+            arm: string;
+            /**
+             * Checked
+             * @default false
+             */
+            checked: boolean;
+            /**
+             * Chosen
+             * @enum {string}
+             */
+            chosen: "you" | "nearest";
+            /** Cost Usd */
+            cost_usd: number | null;
+            /** Examples */
+            examples: components["schemas"]["Example"][];
+            /** Label */
+            label: string;
+            /** Layout */
+            layout: string;
+            /** Medium */
+            medium: string;
+            /** Model */
+            model: string;
+            /** Negatives */
+            negatives: number;
+            /** Prompt Version */
+            prompt_version: string;
+            /**
+             * Revised
+             * @default false
+             */
+            revised: boolean;
+            /** Rules */
+            rules: string[];
+            /** Strategy */
+            strategy: string;
+            /**
+             * Task
+             * @enum {string}
+             */
+            task: "tweak" | "create";
+            /** Text */
+            text: string;
         };
         /**
          * ContrastResult
@@ -607,6 +792,27 @@ export interface components {
             prompts: number;
             /** Waiting */
             waiting: number;
+        };
+        /**
+         * Example
+         * @description One of the person's pieces the model was shown: when, in what medium, how long, the start of it (`excerpt`) and
+         *     of the message it answered, how near it was (cosine distance, smaller is nearer).
+         */
+        Example: {
+            /** Answered */
+            answered: string | null;
+            /** At */
+            at: string;
+            /** Distance */
+            distance: number;
+            /** Excerpt */
+            excerpt: string;
+            /** Id */
+            id: number;
+            /** Medium */
+            medium: string;
+            /** Words */
+            words: number;
         };
         /**
          * Folder
@@ -693,6 +899,27 @@ export interface components {
             trivial: number;
             /** Words */
             words: number;
+        };
+        /**
+         * Mode
+         * @description A mode the writer offers: a corpus medium with how many of its pieces the writer may read (usable and in the
+         *     strategy's splits), and how many of those are indexed (have a vector), so the screen can say which are ready.
+         *     `pooled` marks a mode made of other media's pieces (web): its counts are already in theirs, not more writing.
+         */
+        Mode: {
+            /** Indexed */
+            indexed: number;
+            /** Label */
+            label: string;
+            /** Medium */
+            medium: string;
+            /** Pieces */
+            pieces: number;
+            /**
+             * Pooled
+             * @default false
+             */
+            pooled: boolean;
         };
         /** Page[PromptOut] */
         Page_PromptOut_: {
@@ -868,6 +1095,11 @@ export interface components {
             max_take_seconds: number;
             /** Recordings Dir */
             recordings_dir: string;
+            /**
+             * Writer Strategy
+             * @enum {string}
+             */
+            writer_strategy: "learnt" | "situation" | "topic" | "plain";
             /** Writing Context */
             writing_context: string;
             /** Writing Emails */
@@ -876,6 +1108,44 @@ export interface components {
             writing_source: string;
             /** Writing Url */
             writing_url: string;
+        };
+        /**
+         * Strategy
+         * @description One way to ask the model. `examples` is how many of the person's pieces are retrieved (the pilot's A3 used 5, A5
+         *     20); `situation` also searches by the message answered (A3, A5), where there is one; `rules`, `layout` and
+         *     `negatives` are A5's additions (negatives: how many told-apart imitations to show, 0 for none); `splits` are the
+         *     corpus splits retrieval may read, never `sealed` by default so the writer can still be judged on it; `model` is a
+         *     strata-models key, None for the `write` role's default.
+         */
+        Strategy: {
+            /** Arm */
+            arm: string;
+            /** Description */
+            description: string;
+            /** Examples */
+            examples: number;
+            /** Label */
+            label: string;
+            /** Layout */
+            layout: boolean;
+            /** Model */
+            model: string | null;
+            /** Name */
+            name: string;
+            /** Negatives */
+            negatives: number;
+            /** Rules */
+            rules: boolean;
+            /** Situation */
+            situation: boolean;
+            /**
+             * Splits
+             * @default [
+             *       "train",
+             *       "dev"
+             *     ]
+             */
+            splits: string[];
         };
         /**
          * Studio
@@ -1114,6 +1384,38 @@ export interface components {
              * @default 40
              */
             count: number;
+        };
+        /**
+         * WriterInfo
+         * @description What the Write screen needs: the strategies and the default, the modes with their counts, and the models that
+         *     can write (none when strata-models cannot be reached: the screen then offers only the default).
+         */
+        WriterInfo: {
+            /** Default */
+            default: string;
+            /** Models */
+            models: components["schemas"]["WriterModel"][];
+            /** Modes */
+            modes: components["schemas"]["Mode"][];
+            /** Strategies */
+            strategies: components["schemas"]["Strategy"][];
+        };
+        /**
+         * WriterModel
+         * @description A model that can write (a strata-models key, for `ComposeIn.model`), with where it runs and whether the text
+         *     leaves this machine; `default` marks the one the `write` role uses when none is asked for.
+         */
+        WriterModel: {
+            /** Default */
+            default: boolean;
+            /** Key */
+            key: string;
+            /** Kind */
+            kind: string;
+            /** Leaves */
+            leaves: boolean;
+            /** Name */
+            name: string;
         };
         /**
          * WritingOut
@@ -2129,6 +2431,59 @@ export interface operations {
             };
         };
     };
+    get_writing_compose_api_writing_compose_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WriterInfo"];
+                };
+            };
+        };
+    };
+    post_writing_compose_api_writing_compose_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ComposeIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Composed"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_writing_page_api_writing_page_get: {
         parameters: {
             query?: {
@@ -2343,6 +2698,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    post_mcp_mcp_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
                 };
             };
         };
