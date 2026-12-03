@@ -7,13 +7,17 @@ against a message whose thread was in the examples is judged against itself. So:
 - the unit is a **group**: a mail thread, a chat session (the person's lines in one conversation with no gap over
   `SESSION_GAP`), or a lone post; every row of a group, and every copy of a text (corpus.py's duplicate clusters),
   goes to one split;
-- **sealed** is the newest year (from `cutoff`, a year before the newest row when the split was frozen) and every
-  group written to a held-out recipient, so the test asks whether the voice carries to new writing and new readers
-  (voice-research written-context.md: verification falls from 0.90 within a year to 0.69 after ten);
-- **buffer** is the `BUFFER` before the cutoff, used for nothing, so a conversation that runs across the cutoff
-  does not leave its last train lines answering its first sealed ones;
-- **dev** is a fixed `DEV_SHARE` of the older groups, drawn by hashing the group with the split's seed, for choosing
-  among methods; **train** is the rest.
+- **sealed** is every group written to a held-out recipient, so the test asks whether the voice carries to new
+  readers, and a fixed `SEALED_SHARE` of the groups, drawn by hashing the group with the split's seed;
+- **dev** is a fixed `DEV_SHARE` of the groups, drawn the same way, for choosing among methods; **train** is the rest.
+
+Until 2026-12-02 sealed was the newest year instead (from `cutoff`, a year before the newest row at freezing), with a
+`BUFFER_SPAN` before it used for nothing. Jonathan: "hold back some of course, but i dont think making it date based
+makes sense": a medium that is mostly recent (prompts to assistants: 12 rows in train, 2,375 sealed) had nothing to
+learn from, and the thread already keeps a conversation on one side. The rule frozen then keeps its `cutoff`: groups
+before it keep the split they had (the pilot has drawn tasks from dev and learnt from train), and only those from the
+cutoff on, which nothing had used, are drawn by share. A split frozen now has its cutoff at the oldest row, so every
+group is drawn by share.
 
 The draw is a hash, not a random state, so the same group always lands in the same split: a rebuild, or new
 messages brought in later, never moves an old row (only `freeze` makes the rule, once)."""
@@ -31,10 +35,10 @@ SEALED = "sealed"
 BUFFER = "buffer"
 SPLITS = (TRAIN, DEV, BUFFER, SEALED)  # in rising order of how held out: a duplicate cluster takes its highest
 
-SEALED_SPAN = datetime.timedelta(days=365)
-BUFFER_SPAN = datetime.timedelta(days=7)
+BUFFER_SPAN = datetime.timedelta(days=7)  # of a rule frozen by date before 2026-12-02: its buffer is drawn by share too
 SESSION_GAP = datetime.timedelta(hours=6)
 DEV_SHARE = 0.10
+SEALED_SHARE = 0.15  # from the top of the draw, so dev and sealed never meet
 HOLDOUT_SHARE = 0.05  # of the rows before the cutoff, written to recipients held out whole
 KEEP_TOP = 10  # the most written-to recipients are never held out: without them there is too little to learn from
 HOLDOUT_MIN = 5  # a recipient written to fewer times than this is too thin to test on
@@ -55,17 +59,17 @@ def draw(seed: str, key: str) -> float:
 
 
 def freeze(rows: Iterable[tuple[datetime.datetime, str | None]], seed: str | None = None) -> Rule:
-    """The rule for a corpus never split before, from each row's (time, recipient): the cutoff a year before the
-    newest row, and the held-out recipients, drawn (by `draw`) until they hold `HOLDOUT_SHARE` of the rows before
-    the cutoff, passing over the `KEEP_TOP` most written-to and those under `HOLDOUT_MIN` rows."""
+    """The rule for a corpus never split before, from each row's (time, recipient): the cutoff at the oldest row (so
+    every group is drawn by share), and the held-out recipients, drawn (by `draw`) until they hold `HOLDOUT_SHARE` of
+    the rows, passing over the `KEEP_TOP` most written-to and those under `HOLDOUT_MIN` rows."""
     seed = seed or secrets.token_hex(8)
     listed = list(rows)
     if not listed:
         raise ValueError("There is nothing to split: no writing was read.")
-    cutoff = max(at for at, _ in listed) - SEALED_SPAN
-    counts = Counter(r for at, r in listed if r is not None and at < cutoff)
+    cutoff = min(at for at, _ in listed)
+    counts = Counter(r for _, r in listed if r is not None)
     top = {r for r, _ in counts.most_common(KEEP_TOP)}
-    budget = HOLDOUT_SHARE * sum(1 for at, _ in listed if at < cutoff)
+    budget = HOLDOUT_SHARE * len(listed)
     held: set[str] = set()
     taken = 0
     for r in sorted(counts, key=lambda r: draw(seed, r)):
@@ -79,12 +83,16 @@ def freeze(rows: Iterable[tuple[datetime.datetime, str | None]], seed: str | Non
 
 
 def assign(rule: Rule, group: str, last: datetime.datetime, recipients: set[str]) -> str:
-    """The split of one group, from its key, its last row's time and the recipients written to in it."""
-    if last >= rule.cutoff or recipients & rule.holdout:
+    """The split of one group, from its key, its last row's time and the recipients written to in it: sealed for a
+    held-out recipient, else by its draw; a group from before a date-based rule's buffer keeps the split it had then
+    (dev or train, never sealed by share)."""
+    if recipients & rule.holdout:
         return SEALED
-    if last >= rule.cutoff - BUFFER_SPAN:
-        return BUFFER
-    return DEV if draw(rule.seed, group) < DEV_SHARE else TRAIN
+    d = draw(rule.seed, group)
+    if d < DEV_SHARE:
+        return DEV
+    shared = last >= rule.cutoff - BUFFER_SPAN  # every group, for a rule frozen since 2026-12-02
+    return SEALED if shared and d >= 1 - SEALED_SHARE else TRAIN
 
 
 def highest(splits: Iterable[str]) -> str:

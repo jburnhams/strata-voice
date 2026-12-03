@@ -2,8 +2,8 @@
 the person? Preregistered before the data is in (voice-research `voice-design/written.md`, the plan agreed
 2026-11-28): the arms, the contrasts and the judging below are fixed, so a result cannot steer its own test.
 
-1. **Draw** (`draw`): `PER_MEDIUM` real replies from the dev split for each of work mail, personal mail and chats with
-   one person, one per thread, each with what it answered (the mail it replies to, or the other person's lines before
+1. **Draw** (`draw`): `PER_MEDIUM` real replies from the dev split for each of work mail, personal mail, chats with
+   one person and (2026-12-02) long replies of any of them (`LONG`), one per thread, each with what it answered (the mail it replies to, or the other person's lines before
    it) and a brief of its bare facts. The brief is written by the `write` role from the real reply and refused if it
    shares any `BRIEF_RUN`-word run with it, because a brief that carries the person's wording leaks their style
    (PersonalBench: 22% to 50%). The real reply is kept on the task, so a later rebuild of the corpus cannot change it.
@@ -61,7 +61,20 @@ _T = TypeVar("_T")
 WRITE, EMBED, JUDGE = "write", "text-embed", "judge-text"
 JUDGE_MODEL = "gemini-3.8-flash-api"  # another family than the `write` role's Claude, so it does not prefer its own
 SEED = "pilot-2026-11-29"  # every draw below is a hash of this and a key: the same tasks, sides and order every run
-MEDIUMS = ("email-work", "email-personal", "chat-direct")
+# The first three media are short replies (the tasks came to 21 to 46 words on average, 87 at most). Jonathan,
+# 2026-12-02: the writing he cares about is "longer form semi-formal": `LONG` is a fourth, drawn from his replies of
+# `LONG_MIN_WORDS` or more in the media of `LONG_FROM`, whose examples, tells, rules and layout come from long pieces
+# too, because what is learnt from a two-line reply does not carry over to paragraphs. A long task's `medium` names the
+# medium it was written in (`long:email-work`), so the writer is told what it is writing; `group` reads the four.
+# Forum (Reddit) comments are tasks without a conversation: the export keeps no post or parent comment, and Reddit
+# refuses them to a script, so (Jonathan, 2026-12-02) the writer gets the brief of what was written and is asked for it
+# in the person's style. Prompts to assistants are the same (Jonathan: "see xai posts as well"): what the assistant
+# said before is not kept with them. A long draw takes its media in turn, so every one of them has tasks.
+SHORT = ("email-work", "email-personal", "chat-direct")
+LONG = "long"
+LONG_FROM = ("email-work", "email-personal", "chat-direct", "forum", "prompt")
+LONG_MIN_WORDS, LONG_MAX_WORDS = 100, 400
+MEDIUMS = (*SHORT, LONG)
 PER_MEDIUM = 10
 ARMS = ("A0", "A1", "A2", "A3", "A4")
 REAL = "R"
@@ -102,7 +115,47 @@ MEDIUM_WORDS = {
     "email-work": "an email to a colleague or someone they work with",
     "email-personal": "a personal email",
     "chat-direct": "a chat message to one person (WhatsApp, Messenger, Google Chat or text)",
+    "forum": "a comment on a forum (Reddit)",
+    "prompt": "a request to an AI assistant (Claude or Grok)",
 }
+# Media whose writing answers something that is not kept: a reply in them is a task (or a tell) on its brief alone.
+UNANSWERED = frozenset({"forum", "prompt"})
+
+
+def group(medium: str) -> str:
+    """The pilot medium a task's or tell's `medium` belongs to: `long:email-work` is `long`, the rest are themselves."""
+    return LONG if medium.startswith(f"{LONG}:") else medium
+
+
+def form(medium: str) -> str:
+    """The medium a task's reply was written in: `long:email-work` was an email to a colleague."""
+    return medium.removeprefix(f"{LONG}:")
+
+
+def of_group(column: Any, medium: str) -> Any:
+    """A task's or tell's `medium` column within the pilot medium `medium`."""
+    return column.startswith(f"{LONG}:") if medium == LONG else column == medium
+
+
+def in_medium(medium: str) -> list[Any]:
+    """The person's writing a pilot medium draws on: its own corpus medium, or for `LONG` every medium of `LONG_FROM`
+    at `LONG_MIN_WORDS` or more."""
+    if medium == LONG:
+        return [Writing.medium.in_(LONG_FROM), Writing.words >= LONG_MIN_WORDS]
+    return [Writing.medium == medium]
+
+
+def task_words(medium: str) -> tuple[int, int]:
+    """How long a task's (or a tell's) real reply may be in a pilot medium."""
+    return (LONG_MIN_WORDS, LONG_MAX_WORDS) if medium == LONG else (MIN_WORDS, MAX_WORDS)
+
+
+def describe(medium: str) -> str:
+    """What the writer is told the reply is, for a task's or tell's `medium`."""
+    if group(medium) == LONG:
+        return f"{MEDIUM_WORDS[form(medium)]}, a longer one: a few paragraphs, not a quick reply"
+    return MEDIUM_WORDS[medium]
+
 
 BRIEF_SYSTEM = """You turn a message into a content brief: the bare facts it states, asks or decides, so that \
 someone else could write a message with the same content in their own words.
@@ -372,10 +425,36 @@ def contexts(src: Engine, rows: Sequence[Writing]) -> dict[str, list[Turn]]:
     return out
 
 
+def drawable(src: Engine, rows: Sequence[Writing]) -> dict[str, list[Turn]]:
+    """What each row that may be a task or a tell answered (`contexts`), and every row of an `UNANSWERED` medium with
+    nothing before it."""
+    found = contexts(src, rows)
+    return found | {w.key: [] for w in rows if w.medium in UNANSWERED and w.key not in found}
+
+
+def by_turns(rows: Sequence[Writing], rank: Callable[[Writing], str]) -> list[Writing]:
+    """`rows` ordered by `rank` within each medium, the media taken in turn: a draw over several media (`LONG`) gets
+    some of each, not most of the biggest."""
+    each: dict[str, list[Writing]] = defaultdict(list)
+    for w in sorted(rows, key=rank):
+        each[w.medium].append(w)
+    queues = [each[m] for m in sorted(each)]
+    return [q[i] for i in range(max(map(len, queues), default=0)) for q in queues if i < len(q)]
+
+
+def query_text(context: str, brief: str) -> str:
+    """What a task's or tell's examples are chosen by: the message it answered, or its brief when it answers nothing
+    kept (`UNANSWERED`)."""
+    turns = json.loads(context)
+    return str(turns[-1][1]) if turns else brief
+
+
 def _counts(db: Session) -> dict[str, int]:
     rows = db.execute(select(WritingTask.medium, func.count()).group_by(WritingTask.medium)).all()
-    have = {str(m): int(n) for m, n in rows}
-    return {m: have.get(m, 0) for m in MEDIUMS}
+    have: dict[str, int] = defaultdict(int)
+    for m, n in rows:
+        have[group(str(m))] += int(n)
+    return {m: have[m] for m in MEDIUMS}
 
 
 def _brief(w: Writing, turns: list[Turn]) -> tuple[str, str] | None:
@@ -415,9 +494,10 @@ def _draw(db: Session, src: Engine, progress: Callable[..., None]) -> Drawn:
             continue
         rows = db.scalars(
             select(Writing).where(
-                Writing.medium == medium,
+                *in_medium(medium),
                 Writing.split == split.DEV,
-                Writing.words.between(MIN_WORDS, MAX_WORDS),
+                Writing.words.between(*task_words(medium)),
+                Writing.key.not_in(select(WritingTask.key)),  # a reply is one task, whichever medium drew it
                 *_usable(),
             )
         ).all()
@@ -426,16 +506,16 @@ def _draw(db: Session, src: Engine, progress: Callable[..., None]) -> Drawn:
             for g in db.scalars(
                 select(Writing.group_key)
                 .join(WritingTask, WritingTask.key == Writing.key)
-                .where(Writing.medium == medium)
+                .where(of_group(WritingTask.medium, medium))
             )
         }
-        ordered = sorted(rows, key=lambda w: _rank(w.key))
+        ordered = by_turns(rows, lambda w: _rank(w.key))
         progress(0, None, f"Drawing {need} {medium} tasks from {len(ordered)} replies", "draw")
         for i in range(0, len(ordered), 4 * PER_MEDIUM):
             if need <= 0:
                 break
             batch = [w for w in ordered[i : i + 4 * PER_MEDIUM] if w.group_key not in used]
-            found = contexts(src, batch)
+            found = drawable(src, batch)
             for w in batch:
                 if need <= 0:
                     break
@@ -448,7 +528,7 @@ def _draw(db: Session, src: Engine, progress: Callable[..., None]) -> Drawn:
                     continue
                 task = WritingTask(
                     key=w.key,
-                    medium=medium,
+                    medium=f"{LONG}:{w.medium}" if medium == LONG else medium,
                     recipient=w.recipient,
                     subject=w.subject,
                     context=json.dumps([[t.who, t.text] for t in found[w.key]]),
@@ -501,9 +581,7 @@ class _Pool:
     def __init__(self, db: Session, src: Engine, medium: str) -> None:
         rows = db.scalars(
             select(Writing)
-            .where(
-                Writing.medium == medium, Writing.split == split.TRAIN, Writing.words >= EXAMPLE_MIN_WORDS, *_usable()
-            )
+            .where(*in_medium(medium), Writing.split == split.TRAIN, Writing.words >= EXAMPLE_MIN_WORDS, *_usable())
             .order_by(Writing.at.desc(), Writing.key)
             .limit(POOL)
         ).all()
@@ -531,9 +609,14 @@ class _Pool:
 
 
 def _random(db: Session, task: WritingTask) -> list[Writing]:
+    # The short media's A1 draws from all the person's writing, as preregistered; a long task's from long pieces, so
+    # A1 against A0 still asks whether examples of the kind of writing help.
+    scope = in_medium(LONG) if group(task.medium) == LONG else []
     keys = sorted(
         db.scalars(
-            select(Writing.key).where(Writing.split == split.TRAIN, Writing.words >= EXAMPLE_MIN_WORDS, *_usable())
+            select(Writing.key).where(
+                *scope, Writing.split == split.TRAIN, Writing.words >= EXAMPLE_MIN_WORDS, *_usable()
+            )
         )
     )
     picked = random.Random(_rank(task.key, "A1")).sample(keys, min(EXAMPLES, len(keys)))  # noqa: S311 - a draw, not a secret
@@ -545,7 +628,7 @@ def _long(db: Session, medium: str) -> list[Writing]:
     total = 0
     q = (
         select(Writing)
-        .where(Writing.medium == medium, Writing.split == split.TRAIN, Writing.words >= EXAMPLE_MIN_WORDS, *_usable())
+        .where(*in_medium(medium), Writing.split == split.TRAIN, Writing.words >= EXAMPLE_MIN_WORDS, *_usable())
         .order_by(Writing.at.desc(), Writing.key)
     )
     for w in db.scalars(q):
@@ -559,13 +642,15 @@ def _long(db: Session, medium: str) -> list[Writing]:
 def _conversation(task: WritingTask) -> str:
     turns = [Turn(who=str(w), text=str(t)) for w, t in json.loads(task.context)]
     said = "\n\n".join(f"{'You' if t.who == 'me' else 'Them'}: {t.text}" for t in turns)
-    head = f"Subject: {task.subject}\n\n" if task.subject and task.medium.startswith("email") else ""
+    if not turns:  # a forum comment: what it answered is not kept, so the brief is all there is
+        said = "Not known: write it from the brief, as the person would post it."
+    head = f"Subject: {task.subject}\n\n" if task.subject and form(task.medium).startswith("email") else ""
     return head + said
 
 
 def model_prompt(task: WritingTask, examples: Sequence[Writing] | None) -> str:
     """What the writer is asked for one arm: the same everywhere but the examples (none for A0)."""
-    parts = [f"The reply is {MEDIUM_WORDS[task.medium]}."]
+    parts = [f"The reply is {describe(task.medium)}."]
     if examples:
         shown = "\n\n".join(f"<example>\n{w.text}\n</example>" for w in examples)
         parts.append(f"Examples of this person's own writing:\n\n{shown}")
@@ -622,18 +707,19 @@ def _draft(db: Session, src: Engine, progress: Callable[..., None]) -> Drafted:
     pools: dict[str, _Pool] = {}
     progress(0, len(todo), f"Choosing the examples for {len(todo)} tasks", "draft")
     db.commit()
-    queries = _embed([json.loads(t.context)[-1][1] for t in todo]) if todo else []
+    queries = _embed([query_text(t.context, t.brief) for t in todo]) if todo else []
     wanted: list[tuple[WritingTask, str, list[Writing] | None, str]] = []
     for task, query in zip(todo, queries, strict=True):
-        if task.medium not in pools:
-            pools[task.medium] = _Pool(db, src, task.medium)
-        pool = pools[task.medium]
+        medium = group(task.medium)
+        if medium not in pools:
+            pools[medium] = _Pool(db, src, medium)
+        pool = pools[medium]
         shown: dict[str, list[Writing] | None] = {
             "A0": None,
             "A1": _random(db, task),
             "A2": pool.topic(query),
             "A3": pool.situation(task, query),
-            "A4": _long(db, task.medium),
+            "A4": _long(db, medium),
         }
         wanted += [(task, a, shown[a], model_prompt(task, shown[a])) for a in ARMS if (task.id, a) not in have]
     progress(0, len(wanted), f"Writing {len(wanted)} drafts", "draft")
@@ -763,7 +849,7 @@ def _tally(outcomes: list[tuple[int, str]]) -> Tally:
 def results(db: Session) -> list[ContrastResult]:
     """Every contrast over all tasks, then over each medium's."""
     rows = db.execute(select(WritingPair, WritingTask.medium).join(WritingTask, WritingTask.id == WritingPair.task_id))
-    pairs = [(p, str(m)) for p, m in rows]
+    pairs = [(p, group(str(m))) for p, m in rows]
     out: list[ContrastResult] = []
     for medium in (None, *MEDIUMS):
         for first, second in CONTRASTS:
@@ -811,7 +897,7 @@ def _references(db: Session, medium: str) -> list[str]:
     keys = sorted(
         db.scalars(
             select(Writing.key).where(
-                Writing.medium == medium, Writing.split == split.TRAIN, Writing.words >= MIN_WORDS, *_usable()
+                *in_medium(medium), Writing.split == split.TRAIN, Writing.words >= MIN_WORDS, *_usable()
             )
         )
     )
@@ -842,9 +928,10 @@ def _judge(db: Session, model: str, progress: Callable[..., None]) -> Judged:
     wanted: list[tuple[WritingPair, str, str, str]] = []
     asks: list[dict[str, Any]] = []
     for pair, task in rows:
-        if task.medium not in refs:
-            refs[task.medium] = _references(db, task.medium)
-        shown = "\n\n".join(f"<reference>\n{t}\n</reference>" for t in refs[task.medium])
+        medium = group(task.medium)
+        if medium not in refs:
+            refs[medium] = _references(db, medium)
+        shown = "\n\n".join(f"<reference>\n{t}\n</reference>" for t in refs[medium])
         for order, (a, b) in (("ab", (pair.first, pair.second)), ("ba", (pair.second, pair.first))):
             if (pair.id, order) in done:
                 continue
@@ -925,13 +1012,13 @@ def export(db: Session, evals_dir: Path) -> Exported:
         (t.id, LEARNT) in drafts for t in whole
     ):  # the learnt arm goes in once every task has it, so each pair can be judged
         arms = (*arms, LEARNT)
-    examples = {m: _references(db, m) for m in {t.medium for t in whole}}
+    examples = {m: _references(db, m) for m in {group(t.medium) for t in whole}}
     items = [
         {
             "id": t.key,
-            "input": {"task": t.key, "context": _conversation(t), "examples": examples[t.medium]},
+            "input": {"task": t.key, "context": _conversation(t), "examples": examples[group(t.medium)]},
             "reference": {"reply": t.reply},
-            "tags": {"medium": t.medium},
+            "tags": {"medium": group(t.medium), "form": form(t.medium)},
         }
         for t in whole
     ]

@@ -29,6 +29,8 @@ describe('words', () => {
   it('names mediums, splits, flags and what was taken out, and passes on a name it does not know', () => {
     expect(mediumName('chat-group')).toBe('Group chats')
     expect(mediumName('fax')).toBe('fax')
+    expect(mediumName('long')).toBe('Long replies')
+    expect(mediumName('long:email-work')).toBe('Long reply: work email')
     expect(splitName('sealed')).toBe('Sealed')
     expect(splitName('later')).toBe('later')
     expect(flagName('leak')).toBe('Still holds the mail it answers')

@@ -19,7 +19,7 @@ describe('My writing', () => {
     openApp('/writing')
     expect(
       await screen.findByText(
-        /^174\.7k\spieces of writing from 2004 to 2026, 7\.9m\swords; 237\.6k\sshort replies set aside\. Everything since 27 Nov 2025 and 23\scorrespondents are sealed for testing\.$/,
+        /^174\.7k\spieces of writing from 2004 to 2026, 7\.9m\swords; 237\.6k\sshort replies set aside\. A share of the threads, drawn at random, and 23\scorrespondents are sealed for testing\.$/,
       ),
     ).toBeInTheDocument()
     const table = screen.getByRole('grid', { name: 'Writing by medium' })

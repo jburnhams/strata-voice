@@ -278,7 +278,7 @@ def test_the_split_is_frozen_once_and_checks_survive_a_rebuild(db_session: Sessi
         s.mine(unique(d), at(0, days=d), conversation=f"c{d}")
     done = build(db_session, s)
     rule = db_session.scalars(select(WritingSplit)).one()
-    assert source.when(rule.cutoff) == at(0, days=870) - split.SEALED_SPAN
+    assert source.when(rule.cutoff) == at(0)  # the oldest row: every thread is drawn by share
     assert done.cutoff == source.when(rule.cutoff)
     first = {w.key: w.split for w in rows(db_session)}
     assert first[next(k for k, v in first.items() if v == split.SEALED)] == split.SEALED

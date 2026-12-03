@@ -80,8 +80,10 @@ export function describeWriting(s: WritingSummary): string {
   const first = Math.min(...s.mediums.map(m => year(m.first)))
   const last = Math.max(...s.mediums.map(m => year(m.last)))
   const kept = `${format.count(s.rows - trivial, 'piece', 'pieces', { compact: true })} of writing from ${first} to ${last}, ${format.count(words, 'word', 'words', { compact: true })}; ${format.count(trivial, 'short reply', 'short replies', { compact: true })} set aside.`
+  // `cutoff` is null until the split is frozen. Sealed is a share of the threads drawn at random, not a date
+  // (2026-12-02, writing/split.py), and everything written to the held-out correspondents.
   if (s.cutoff === null) return kept
-  return `${kept} Everything since ${format.date(s.cutoff)} and ${format.count(s.holdout, 'correspondent')} are sealed for testing.`
+  return `${kept} A share of the threads, drawn at random, and ${format.count(s.holdout, 'correspondent')} are sealed for testing.`
 }
 
 /** What a build is doing, or why it stopped. */
@@ -254,9 +256,9 @@ function Overview({ summary }: { summary: WritingSummary }) {
           The split
         </h2>
         <p className="type-body">
-          Frozen on the first build, before anything learns from it. Train is what a model learns from, dev what it is tuned on, sealed what
-          it is tested on once at the end; the buffer is the week before the sealed year, left out so a conversation does not straddle the
-          line.
+          Frozen on the first build, before anything learns from it, by whole threads, so a conversation is never on both sides. Train is
+          what a model learns from, dev what it is tuned on, sealed what it is tested on once at the end; a buffer left from the older,
+          date-based split is used for nothing.
         </p>
         <CompositionBar
           label="Pieces by split"
