@@ -18,7 +18,7 @@ dropping or renaming one is a one-line migration for `writer_strategy`."""
 from strata_python.contracts import ApiModel
 
 #: The wording version of compose.py's prompts, carried on every result so an old draft says what wrote it.
-PROMPT = "2026-12-02"
+PROMPT = "2026-12-03"
 
 
 class Strategy(ApiModel):
