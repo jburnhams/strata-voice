@@ -33,6 +33,7 @@ from typing import Any
 
 from sqlalchemy import Engine, delete, func, select
 from sqlalchemy.orm import Session
+from strata_python.clients import models as sm
 from strata_python.contracts import ApiModel
 from strata_python.db.vectors import nearest
 from strata_python.tasks.progress import report_progress
@@ -92,17 +93,18 @@ def _hash(text: str) -> str:
 
 
 def _vectors(texts: Sequence[str]) -> tuple[list[list[float]], str]:
-    """Embeddings of `texts`, in order, and the model that made them."""
-    out: list[list[float]] = []
-    model = ""
-    for i in range(0, len(texts), pilot.EMBED_BATCH):
-        part = list(texts[i : i + pilot.EMBED_BATCH])
-        result, model = pilot._call(pilot.EMBED, {"texts": part}, "the replies could not be embedded")
-        vectors: object = result.get("vectors")
-        if not isinstance(vectors, list) or len(vectors) != len(part):  # pyright: ignore[reportUnknownArgumentType]
-            raise pilot.PilotFailed("strata-models answered the embeddings without one vector per text.")
-        out.extend([float(x) for x in v] for v in vectors)  # pyright: ignore[reportUnknownVariableType, reportUnknownArgumentType]
-    return out, model
+    """Embeddings of `texts`, in order, and the model that made them (strata-python's `embed_text` batches them, pins
+    every batch to one model and checks one vector came back for each text)."""
+    what = "the replies could not be embedded"
+    try:
+        got = sm.embed_text(texts, pilot.APP, batch=pilot.EMBED_BATCH, timeout=pilot.WAIT_SECONDS)
+    except sm.Unavailable as e:
+        raise sm.Unavailable(f"strata-models is not running, so {what}: start it and try again. ({e})") from None
+    except TimeoutError:
+        raise pilot.PilotFailed(f"strata-models took too long, so {what}. Try again.") from None
+    except sm.JobFailed as e:
+        raise pilot.PilotFailed(f"strata-models failed, so {what}: {e}") from None
+    return got.vectors, got.model or pilot.EMBED
 
 
 def _training(medium: str) -> list[Any]:
