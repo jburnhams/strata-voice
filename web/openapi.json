@@ -1,6 +1,25 @@
 {
  "components": {
   "schemas": {
+   "Added": {
+    "description": "A part of the written text that says something it was not given (`text`, copied from it), and what it adds.",
+    "properties": {
+     "text": {
+      "title": "Text",
+      "type": "string"
+     },
+     "why": {
+      "title": "Why",
+      "type": "string"
+     }
+    },
+    "required": [
+     "text",
+     "why"
+    ],
+    "title": "Added",
+    "type": "object"
+   },
    "CheckIn": {
     "description": "How a row of the writing was cleaned: one of writing.corpus.VERDICTS.",
     "properties": {
@@ -16,12 +35,29 @@
     "type": "object"
    },
    "ComposeIn": {
-    "description": "What to write. `task` \"tweak\": `text` is the finished text, `prompt` an optional note on what to change (\"shorter\").\n`task` \"create\": `prompt` is what to write, `source` the material to use (facts, notes, anything pasted) and\n`answering` the message being answered, if any. `medium` is one of `corpus.MEDIUMS` or `auto`; `words` the length\nwanted (blank: the typical length of the person's pieces like it); `strategy` a name from writing/strategies.py\n(blank: the `writer_strategy` setting); `model` a strata-models key from `info().models` that writes it (blank:\nthe strategy's, else the `write` role's default).",
+    "description": "What to write. `task` \"tweak\": `text` is the finished text, `prompt` an optional note on what to change (\"shorter\").\n`task` \"create\": `prompt` is what to write, `source` the material to use (facts, notes, anything pasted) and\n`answering` the message being answered, if any; `facts` the points to get across (every one used, nothing added),\n`audience` who reads it and `purpose` what it should do for them, each optional (a create needs a prompt, facts or\na purpose). For both, `tone` how formal (blank: as the mode is), `published` written with care for\nstrangers, `check` whether to list what the text adds (`Composed.added`) and `strict` whether to take that out.\n`medium` is one of `MODES` or `auto`; `words` the length\nwanted (blank: the typical length of the person's pieces like it); `strategy` a name from writing/strategies.py\n(blank: the `writer_strategy` setting); `model` a strata-models key from `info().models` that writes it (blank:\nthe strategy's, else the `write` role's default).",
     "properties": {
      "answering": {
       "default": "",
       "title": "Answering",
       "type": "string"
+     },
+     "audience": {
+      "default": "",
+      "title": "Audience",
+      "type": "string"
+     },
+     "check": {
+      "default": true,
+      "title": "Check",
+      "type": "boolean"
+     },
+     "facts": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Facts",
+      "type": "array"
      },
      "medium": {
       "default": "auto",
@@ -44,6 +80,16 @@
       "title": "Prompt",
       "type": "string"
      },
+     "published": {
+      "default": false,
+      "title": "Published",
+      "type": "boolean"
+     },
+     "purpose": {
+      "default": "",
+      "title": "Purpose",
+      "type": "string"
+     },
      "source": {
       "default": "",
       "title": "Source",
@@ -60,6 +106,11 @@
       ],
       "title": "Strategy"
      },
+     "strict": {
+      "default": false,
+      "title": "Strict",
+      "type": "boolean"
+     },
      "task": {
       "enum": [
        "tweak",
@@ -71,6 +122,17 @@
      "text": {
       "default": "",
       "title": "Text",
+      "type": "string"
+     },
+     "tone": {
+      "default": "",
+      "enum": [
+       "",
+       "formal",
+       "semi-informal",
+       "casual"
+      ],
+      "title": "Tone",
       "type": "string"
      },
      "words": {
@@ -92,11 +154,23 @@
     "type": "object"
    },
    "Composed": {
-    "description": "The writer's answer: the text, and everything it was made from so the person can judge it: the `medium` it was\nwritten in and who chose it (`chosen` \"you\" or \"nearest\"), the strategy and its pilot arm, the prompt's version,\nthe model, the cost when the service says, and the examples, the habits and the layout it was given.",
+    "description": "The writer's answer: the text, and everything it was made from so the person can judge it: the `medium` it was\nwritten in and who chose it (`chosen` \"you\" or \"nearest\"), the strategy and its pilot arm, the prompt's version,\nthe model, the cost when the service says, and the examples, the habits and the layout it was given. `checked`\nsays whether the text was checked for additions (false when not asked, or the check could not be read), `added`\nwhat it found, and `revised` that those parts were taken out (`strict`).",
     "properties": {
+     "added": {
+      "items": {
+       "$ref": "#/components/schemas/Added"
+      },
+      "title": "Added",
+      "type": "array"
+     },
      "arm": {
       "title": "Arm",
       "type": "string"
+     },
+     "checked": {
+      "default": false,
+      "title": "Checked",
+      "type": "boolean"
      },
      "chosen": {
       "enum": [
@@ -148,6 +222,11 @@
       "title": "Prompt Version",
       "type": "string"
      },
+     "revised": {
+      "default": false,
+      "title": "Revised",
+      "type": "boolean"
+     },
      "rules": {
       "items": {
        "type": "string"
@@ -186,7 +265,10 @@
      "examples",
      "rules",
      "negatives",
-     "layout"
+     "layout",
+     "checked",
+     "added",
+     "revised"
     ],
     "title": "Composed",
     "type": "object"

@@ -90,7 +90,11 @@ def served(models: FakeModels) -> FakeModels:
     """`write` answers with what it was given: the words of the prompt it saw, so a test reads what was asked."""
     models.down = False
     models.results["text-embed"] = lambda p: {"vectors": [vector(t) for t in p["texts"]], "dim": 4}
-    models.results["write"] = lambda p: {"text": "WRITTEN", "cost_usd": 0.004}
+    models.results["write"] = lambda p: (
+        {"text": '{"added": []}', "cost_usd": 0.001}
+        if p["system"] == compose.CHECK_SYSTEM
+        else {"text": "WRITTEN", "cost_usd": 0.004}
+    )
     return models
 
 
@@ -121,11 +125,20 @@ def archive(db_session: Session, writing_source: Source) -> dict[str, Writing]:
 
 
 def prompts(models: FakeModels) -> list[str]:
-    return [j["params"]["prompt"] for j in models.jobs if j["role"] == "write"]
+    """What the writer was asked to write (not the check of what it wrote, nor a revision)."""
+    return [j["params"]["prompt"] for j in models.jobs if j["role"] == "write" and j["params"]["system"] in WRITERS]
+
+
+def checks(models: FakeModels) -> list[str]:
+    return [j["params"]["prompt"] for j in models.jobs if j["params"].get("system") == compose.CHECK_SYSTEM]
+
+
+WRITERS = (compose.WRITE_SYSTEM, compose.TWEAK_SYSTEM)
 
 
 def test_every_mode_is_a_corpus_medium_and_a_strategy_is_named_or_refused() -> None:
-    assert set(compose.MODES) == set(corpus.MEDIUMS)
+    assert set(compose.MEDIA) == set(corpus.MEDIUMS)
+    assert set(compose.MODES) == {*corpus.MEDIUMS, *compose.POOLS}
     assert strategies.get("learnt").arm == "A5"
     assert strategies.DEFAULT == "learnt"
     with pytest.raises(ValueError, match="not a writing strategy; one of learnt, situation, topic, plain"):
@@ -207,13 +220,9 @@ def test_a_text_is_tweaked_with_the_nearest_of_the_persons_pieces_their_habits_l
             medium="chat-direct",
         ),
     )
-    assert (got.text, got.task, got.medium, got.chosen, got.cost_usd) == (
-        "WRITTEN",
-        "tweak",
-        "chat-direct",
-        "you",
-        0.004,
-    )
+    assert (got.text, got.task, got.medium, got.chosen) == ("WRITTEN", "tweak", "chat-direct", "you")
+    assert got.cost_usd == pytest.approx(0.005)  # the writing and the check of it
+    assert (got.checked, got.added, got.revised) == (True, [], False)
     assert (got.strategy, got.arm, got.prompt_version) == ("learnt", "A5", strategies.PROMPT)
     assert [e.medium for e in got.examples] == ["chat-direct", "chat-direct"]  # not the sealed or trivial ones
     assert got.rules == ["Never says hello"]
@@ -278,7 +287,7 @@ def test_a_request_asks_for_high_priority_and_for_the_model_chosen(
     )
     asked = served.jobs[before:]
     assert {j["priority"] for j in asked} == {"high"}  # a person is waiting: not a batch, not behind the queue
-    assert [j["model"] for j in asked if j["role"] == "write"] == ["big"]
+    assert [j["model"] for j in asked if j["role"] == "write"] == ["big", "big"]  # the check uses the same model
     info = compose.info(db_session)
     assert [(m.key, m.default, m.leaves, m.kind) for m in info.models] == [
         ("small", True, False, "local"),
@@ -331,12 +340,136 @@ def test_something_is_created_from_a_prompt_material_and_the_message_answered(
     assert "Pitch booked 10am Saturday" in ask
     assert "Say yes and ask what time" in ask
     assert [s for s in (e.answered for e in got.examples) if s]  # some were found by what they answered
-    assert [j["params"]["system"] for j in served.jobs if j["role"] == "write"] == [compose.WRITE_SYSTEM]
+    assert [j["params"]["system"] for j in served.jobs if j["role"] == "write"] == [
+        compose.WRITE_SYSTEM,
+        compose.CHECK_SYSTEM,
+    ]
+    (checked,) = checks(served)
+    assert "Pitch booked 10am Saturday" in checked  # the check is given what the writer was given
+    assert "<text>\nWRITTEN\n</text>" in checked
     # no length named: the typical length of the examples
     compose.compose(
         db_session, writing_source.engine, compose.ComposeIn(task="create", prompt="Say yes", medium="chat-direct")
     )
     assert "typically about" in prompts(served)[-1]
+
+
+LONG = (
+    "We walked up from the car park in the rain and by the top the cloud had lifted, so we could see the whole ridge "
+    "and the loch below, and honestly it was one of the best days out we have had in the hills this year, "
+    "I would go back tomorrow, and next time we will start earlier and take the long way round by the old bothy"
+)
+
+
+def test_a_brief_of_facts_audience_purpose_and_tone_is_what_is_written_and_searched_by(
+    db_session: Session, archive: dict[str, Writing], writing_source: Source, served: FakeModels
+) -> None:
+    compose.index(db_session)
+    got = compose.compose(
+        db_session,
+        writing_source.engine,
+        compose.ComposeIn(
+            task="create",
+            facts=["- Football on Saturday at 10", "", "* Bring the cones"],
+            audience="the under-tens' parents",
+            purpose="get them to turn up on time",
+            tone="semi-informal",
+            published=True,
+            medium="chat-direct",
+        ),
+    )
+    (ask,) = prompts(served)
+    assert "- Football on Saturday at 10\n- Bring the cones" in ask  # list marks and blanks tidied
+    assert compose.FACTS_RULE in ask
+    assert "Who will read it:\n\nthe under-tens' parents" in ask
+    assert "What it is for:\n\nget them to turn up on time" in ask
+    assert compose.TONES["semi-informal"] in ask
+    assert compose.PUBLISHED in ask
+    assert "What to write:" not in ask  # no prompt was given: the brief is enough
+    # the facts and the purpose are what the examples were searched by
+    (query,) = [
+        t for j in served.jobs if j["role"] == "text-embed" and j["priority"] == "high" for t in j["params"]["texts"]
+    ]
+    assert "Football on Saturday at 10" in query
+    assert "get them to turn up on time" in query
+    assert got.examples
+    (checked,) = checks(served)
+    assert "- Bring the cones" in checked
+    assert "the under-tens' parents" in checked
+    # a tweak takes the brief too, but not facts
+    compose.compose(
+        db_session,
+        writing_source.engine,
+        compose.ComposeIn(task="tweak", text="football?", medium="chat-direct", tone="formal", published=True),
+    )
+    assert compose.TONES["formal"] in prompts(served)[-1]
+    assert "The original text:\nfootball?" in checks(served)[-1]
+
+
+def test_the_web_mode_learns_from_longer_pieces_written_to_be_read(
+    db_session: Session, archive: dict[str, Writing], writing_source: Source, served: FakeModels
+) -> None:
+    long_mail = row(db_session, "email-personal", LONG)
+    long_post = row(db_session, "social", LONG + " and the football after")
+    row(db_session, "email-personal", "short personal mail about the hills, too short to be a page")
+    row(db_session, "chat-direct", LONG + " chat")  # long, but a chat: not a page's voice
+    compose.index(db_session)
+    web = next(m for m in compose.info(db_session).modes if m.medium == compose.WEB)
+    assert (web.label, web.pieces, web.indexed) == ("Web page", 2, 2)
+    got = compose.compose(
+        db_session, writing_source.engine, compose.ComposeIn(task="create", prompt="My hills page", medium="web")
+    )
+    assert {e.id for e in got.examples} == {long_mail.id, long_post.id}
+    assert "text for a web page or blog of their own" in prompts(served)[0]
+    assert got.rules == []  # nothing was learnt for a pooled mode
+
+
+def test_parse_added_keeps_only_what_is_in_the_text() -> None:
+    text = "Pitch at 10.  It will be a great day out."
+    answer = 'Here: {"added": [{"text": "It will be a great day out.", "why": "a feeling"}, {"text": "not there"}, 3]}'
+    assert compose.parse_added(answer, text) == [compose.Added(text="It will be a great day out.", why="a feeling")]
+    assert compose.parse_added('{"added": []}', text) == []
+    assert compose.parse_added("nothing added", text) is None
+    assert compose.parse_added('{"added": "none"}', text) is None
+    assert compose.parse_added("{not json}", text) is None
+
+
+def test_what_the_text_adds_is_listed_and_with_strict_taken_out(
+    db_session: Session, archive: dict[str, Writing], writing_source: Source, served: FakeModels
+) -> None:
+    compose.index(db_session)
+    found = '{"added": [{"text": "It will be great.", "why": "a promise"}]}'
+
+    def answer(p: dict[str, Any]) -> dict[str, Any]:
+        if p["system"] == compose.CHECK_SYSTEM:
+            return {"text": found, "cost_usd": 0.001}
+        if p["system"] == compose.REVISE_SYSTEM:
+            return {"text": "Pitch at 10.", "cost_usd": 0.002}
+        return {"text": "Pitch at 10. It will be great.", "cost_usd": 0.004}
+
+    served.results["write"] = answer
+    req = compose.ComposeIn(task="create", facts=["Pitch at 10"], medium="chat-direct")
+    got = compose.compose(db_session, writing_source.engine, req)
+    assert (got.text, got.checked, got.revised) == ("Pitch at 10. It will be great.", True, False)
+    assert got.added == [compose.Added(text="It will be great.", why="a promise")]
+    strict = compose.compose(db_session, writing_source.engine, req.model_copy(update={"strict": True}))
+    assert (strict.text, strict.revised) == ("Pitch at 10.", True)
+    assert strict.cost_usd == pytest.approx(0.007)
+    revise = served.jobs[-1]["params"]
+    assert revise["system"] == compose.REVISE_SYSTEM
+    assert "- It will be great." in revise["prompt"]
+    # a check that cannot be read leaves the text as written, unchecked; and no check when not asked
+    found = "I could not tell"
+    unread = compose.compose(db_session, writing_source.engine, req.model_copy(update={"strict": True}))
+    assert (unread.text, unread.checked, unread.added, unread.revised) == (
+        "Pitch at 10. It will be great.",
+        False,
+        [],
+        False,
+    )
+    before = len(served.jobs)
+    compose.compose(db_session, writing_source.engine, req.model_copy(update={"check": False}))
+    assert [j["params"]["system"] for j in served.jobs[before:] if j["role"] == "write"] == [compose.WRITE_SYSTEM]
 
 
 def test_a_strategy_changes_only_what_the_model_is_shown(
@@ -396,6 +529,9 @@ def test_a_request_that_cannot_be_answered_says_why_before_any_model_is_asked(
     refuses("1 to 5,000", task="create", prompt="x", words=0)
     refuses("at most 20,000", task="tweak", text="x" * 20_001)
     refuses("tweak' or 'create", task="rewrite", text="x")  # pyright: ignore[reportArgumentType]
+    refuses("or give the facts", task="create", facts=["  ", "-"])  # blank points are no facts
+    refuses("at most 100 facts", task="create", facts=["x"] * 101)
+    refuses("tone", task="create", prompt="x", tone="rude")  # pyright: ignore[reportArgumentType]
     assert served.jobs == []
     # nothing indexed: auto cannot find a mode, and a named one has nothing to show
     refuses("Choose a mode, or index first", task="tweak", text="football")
@@ -448,6 +584,26 @@ def test_the_writer_commands(
     made = json.loads(capsys.readouterr().out)
     assert (made["strategy"], made["medium"], made["chosen"]) == ("plain", "chat-direct", "nearest")
     assert "pitch at 10" in prompts(served)[-1]
+    facts = tmp_path / "facts.txt"
+    facts.write_text("- pitch at 10\n\n- bring the cones\n", encoding="utf8")
+    served.results["write"] = lambda p: (
+        {"text": '{"added": [{"text": "best day ever", "why": "a feeling"}]}'}
+        if p["system"] == compose.CHECK_SYSTEM
+        else {"text": "pitch at 10, cones, best day ever"}
+    )
+    args = ["writing", "compose", "create", "--facts", str(facts), "--fact", "kids only", "--medium", "chat-direct"]
+    args += ["--audience", "parents", "--purpose", "get them there", "--tone", "casual", "--published"]
+    assert cli.main(args) == 0
+    captured = capsys.readouterr()
+    assert captured.out.strip() == "pitch at 10, cones, best day ever"
+    assert "Added, not in what it was given:\n  - best day ever (a feeling)" in captured.err
+    ask = prompts(served)[-1]
+    assert "- kids only\n- pitch at 10\n- bring the cones" in ask
+    assert "parents" in ask
+    assert compose.TONES["casual"] in ask
+    assert compose.PUBLISHED in ask
+    assert cli.main([*args, "--no-check"]) == 0
+    assert "Added" not in capsys.readouterr().err
 
 
 def rpc(client: TestClient, method: str, params: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -491,3 +647,21 @@ def test_the_writer_is_also_an_mcp_server(client: TestClient, writing_source: So
     assert "the nearest of the person's writing; method plain (A0)" in made["content"][0]["text"]
     assert "pitch at 10" in prompts(served)[-1]
     assert call("write_text", prompt="")["isError"] is True
+    served.results["write"] = lambda p: (
+        {"text": '{"added": [{"text": "best ever", "why": "a boast"}]}'}
+        if p["system"] == compose.CHECK_SYSTEM
+        else {"text": "pitch at 10, best ever"}
+    )
+    briefed = call(
+        "write_text",
+        facts=["pitch at 10"],
+        audience="parents",
+        purpose="get them there",
+        tone="semi-informal",
+        published=True,
+        mode="chat-direct",
+    )
+    assert briefed["content"][0]["text"].endswith('(Says more than it was given: "best ever".)')
+    assert "- pitch at 10" in prompts(served)[-1]
+    assert compose.TONES["semi-informal"] in prompts(served)[-1]
+    assert call("write_text", facts=["x"], tone="rude")["isError"] is True

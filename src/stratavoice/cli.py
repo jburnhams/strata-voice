@@ -378,12 +378,23 @@ def cmd_writing_compose(args: argparse.Namespace) -> int:
     if args.step == "tweak":
         req = compose.ComposeIn(
             task="tweak", text=_read_text(args.file), prompt=args.note or "", medium=args.medium, words=args.words,
-            strategy=args.strategy, model=args.model,
+            strategy=args.strategy, model=args.model, tone=args.tone or "", published=args.published,
+            check=not args.no_check, strict=args.strict,
         )  # fmt: skip
     else:
+        facts = list(args.fact or [])
+        if args.facts:
+            facts += _read_text(args.facts).splitlines()  # one a line; list marks and blank lines are tidied away
         req = compose.ComposeIn(
             task="create",
-            prompt=args.prompt,
+            prompt=args.prompt or "",
+            facts=facts,
+            audience=args.audience or "",
+            purpose=args.purpose or "",
+            tone=args.tone or "",
+            published=args.published,
+            check=not args.no_check,
+            strict=args.strict,
             source=_read_text(args.source) if args.source else "",
             answering=_read_text(args.answering) if args.answering else "",
             medium=args.medium,
@@ -403,6 +414,12 @@ def cmd_writing_compose(args: argparse.Namespace) -> int:
         f"{len(got.rules)} habit(s)",
         file=sys.stderr,
     )
+    if got.added:
+        print(f"  {'Taken out' if got.revised else 'Added'}, not in what it was given:", file=sys.stderr)
+        for a in got.added:
+            print(f"  - {a.text} ({a.why})" if a.why else f"  - {a.text}", file=sys.stderr)
+    elif got.checked:
+        print("  Checked: it adds nothing it was not given.", file=sys.stderr)
     return 0
 
 
@@ -517,6 +534,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         c.add_argument("--words", type=int, help="the length wanted (default: typical for the mode)")
         c.add_argument("--strategy", help="a name from `compose modes` (default: the writer_strategy setting)")
         c.add_argument("--model", help="a strata-models key from `compose modes` (default: the write role's model)")
+        c.add_argument(
+            "--tone", choices=("formal", "semi-informal", "casual"), help="how formal (default: as the mode is)"
+        )
+        c.add_argument("--published", action="store_true", help="for strangers to read: full stops, names spelt right")
+        c.add_argument("--no-check", action="store_true", help="do not list what the text adds that it was not given")
+        c.add_argument("--strict", action="store_true", help="take out what the text adds that it was not given")
         c.add_argument("--json", action="store_true", help="the whole answer, examples included, as JSON")
         c.set_defaults(fn=cmd_writing_compose)
 
@@ -524,8 +547,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     ct.add_argument("file", nargs="?", help="the text (default: standard input)")
     ct.add_argument("--note", help="what to change as well, e.g. 'shorter'")
     writer_options(ct)
-    cc = csub.add_parser("create", help="write something from a prompt and, optionally, material")
-    cc.add_argument("prompt", help="what to write")
+    cc = csub.add_parser("create", help="write something from a prompt or a list of facts, and optionally material")
+    cc.add_argument("prompt", nargs="?", default="", help="what to write (optional when facts or a purpose are given)")
+    cc.add_argument("--fact", action="append", help="a fact to get across (repeat for each)")
+    cc.add_argument("--facts", metavar="FILE", help="facts to get across, one a line ('-' for standard input)")
+    cc.add_argument("--audience", help="who will read it")
+    cc.add_argument("--purpose", help="what it is for, e.g. 'show what I built without overselling it'")
     cc.add_argument("--source", metavar="FILE", help="material to use: facts, notes ('-' for standard input)")
     cc.add_argument("--answering", metavar="FILE", help="the message being answered")
     writer_options(cc)

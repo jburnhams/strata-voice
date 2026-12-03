@@ -55,6 +55,16 @@ class _Args(BaseModel):
     model: str | None = Field(
         None, description="Which model writes it, a key from list_writing_modes; omit for the default model."
     )
+    tone: compose.Tone = Field(
+        "",
+        description="How formal: formal, semi-informal or casual; omit to write as the mode is.",
+    )
+    published: bool = Field(
+        False, description="True for text strangers will read (a web page): full stops, names spelt right."
+    )
+    strict: bool = Field(
+        False, description="True to take out anything the text says that it was not given; else it is only listed."
+    )
 
 
 class TweakArgs(_Args):
@@ -63,7 +73,14 @@ class TweakArgs(_Args):
 
 
 class WriteArgs(_Args):
-    prompt: str = Field(description="What to write, e.g. 'Say yes to Saturday and ask what time'.")
+    prompt: str = Field("", description="What to write, e.g. 'Say yes to Saturday and ask what time'.")
+    facts: list[str] = Field(
+        default_factory=list[str],
+        description="The facts to get across, one each: every one is used and nothing else is claimed. "
+        "Give a prompt, facts or a purpose.",
+    )
+    audience: str = Field("", description="Optional: who will read it.")
+    purpose: str = Field("", description="Optional: what it is for, e.g. 'show what I built without overselling it'.")
     source: str = Field("", description="Optional material to draw on: facts, notes, pasted text.")
     answering: str = Field("", description="Optional: the message being replied to.")
 
@@ -83,7 +100,11 @@ def add_mcp(
         except refused as e:
             raise ValueError(f"{e} Nothing was written.") from None
         how = "chosen as the nearest of the person's writing" if got.chosen == "nearest" else "the mode asked for"
-        return f"{got.text}\n\n(Written as {got.label}, {how}; method {got.strategy} ({got.arm}).)"
+        out = f"{got.text}\n\n(Written as {got.label}, {how}; method {got.strategy} ({got.arm}).)"
+        if got.added:
+            parts = "; ".join(f'"{a.text}"' for a in got.added)
+            out += f"\n({'Taken out' if got.revised else 'Says more than it was given'}: {parts}.)"
+        return out
 
     @server.tool(annotations={"readOnlyHint": True})
     def list_writing_modes() -> str:
@@ -119,17 +140,28 @@ def add_mcp(
                 words=a.words,
                 strategy=a.method,
                 model=a.model,
+                tone=a.tone,
+                published=a.published,
+                strict=a.strict,
             )
         )
 
     @server.tool(input=WriteArgs, annotations={"readOnlyHint": True, "openWorldHint": True})
     def write_text(a: WriteArgs) -> str:
-        """Write new text as the person would write it, from a prompt and optional source material. Nothing outside
-        the prompt and material is invented. Uses their own nearest writing as examples. Inputs go to a cloud model."""
+        """Write new text as the person would write it, from a prompt or a list of facts (with who it is for and what
+        it is for), and optional source material. Nothing outside what is given is claimed, and anything the text
+        adds is listed after it. Uses their own nearest writing, on the same subject, as examples. Inputs go to a
+        cloud model."""
         return run(
             compose.ComposeIn(
                 task="create",
                 prompt=a.prompt,
+                facts=a.facts,
+                audience=a.audience,
+                purpose=a.purpose,
+                tone=a.tone,
+                published=a.published,
+                strict=a.strict,
                 source=a.source,
                 answering=a.answering,
                 medium=a.mode,

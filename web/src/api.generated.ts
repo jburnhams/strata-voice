@@ -593,6 +593,16 @@ export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
         /**
+         * Added
+         * @description A part of the written text that says something it was not given (`text`, copied from it), and what it adds.
+         */
+        Added: {
+            /** Text */
+            text: string;
+            /** Why */
+            why: string;
+        };
+        /**
          * CheckIn
          * @description How a row of the writing was cleaned: one of writing.corpus.VERDICTS.
          */
@@ -604,7 +614,11 @@ export interface components {
          * ComposeIn
          * @description What to write. `task` "tweak": `text` is the finished text, `prompt` an optional note on what to change ("shorter").
          *     `task` "create": `prompt` is what to write, `source` the material to use (facts, notes, anything pasted) and
-         *     `answering` the message being answered, if any. `medium` is one of `corpus.MEDIUMS` or `auto`; `words` the length
+         *     `answering` the message being answered, if any; `facts` the points to get across (every one used, nothing added),
+         *     `audience` who reads it and `purpose` what it should do for them, each optional (a create needs a prompt, facts or
+         *     a purpose). For both, `tone` how formal (blank: as the mode is), `published` written with care for
+         *     strangers, `check` whether to list what the text adds (`Composed.added`) and `strict` whether to take that out.
+         *     `medium` is one of `MODES` or `auto`; `words` the length
          *     wanted (blank: the typical length of the person's pieces like it); `strategy` a name from writing/strategies.py
          *     (blank: the `writer_strategy` setting); `model` a strata-models key from `info().models` that writes it (blank:
          *     the strategy's, else the `write` role's default).
@@ -615,6 +629,18 @@ export interface components {
              * @default
              */
             answering: string;
+            /**
+             * Audience
+             * @default
+             */
+            audience: string;
+            /**
+             * Check
+             * @default true
+             */
+            check: boolean;
+            /** Facts */
+            facts?: string[];
             /**
              * Medium
              * @default auto
@@ -628,12 +654,27 @@ export interface components {
              */
             prompt: string;
             /**
+             * Published
+             * @default false
+             */
+            published: boolean;
+            /**
+             * Purpose
+             * @default
+             */
+            purpose: string;
+            /**
              * Source
              * @default
              */
             source: string;
             /** Strategy */
             strategy?: string | null;
+            /**
+             * Strict
+             * @default false
+             */
+            strict: boolean;
             /**
              * Task
              * @enum {string}
@@ -644,6 +685,12 @@ export interface components {
              * @default
              */
             text: string;
+            /**
+             * Tone
+             * @default
+             * @enum {string}
+             */
+            tone: "" | "formal" | "semi-informal" | "casual";
             /** Words */
             words?: number | null;
         };
@@ -651,11 +698,20 @@ export interface components {
          * Composed
          * @description The writer's answer: the text, and everything it was made from so the person can judge it: the `medium` it was
          *     written in and who chose it (`chosen` "you" or "nearest"), the strategy and its pilot arm, the prompt's version,
-         *     the model, the cost when the service says, and the examples, the habits and the layout it was given.
+         *     the model, the cost when the service says, and the examples, the habits and the layout it was given. `checked`
+         *     says whether the text was checked for additions (false when not asked, or the check could not be read), `added`
+         *     what it found, and `revised` that those parts were taken out (`strict`).
          */
         Composed: {
+            /** Added */
+            added: components["schemas"]["Added"][];
             /** Arm */
             arm: string;
+            /**
+             * Checked
+             * @default false
+             */
+            checked: boolean;
             /**
              * Chosen
              * @enum {string}
@@ -677,6 +733,11 @@ export interface components {
             negatives: number;
             /** Prompt Version */
             prompt_version: string;
+            /**
+             * Revised
+             * @default false
+             */
+            revised: boolean;
             /** Rules */
             rules: string[];
             /** Strategy */

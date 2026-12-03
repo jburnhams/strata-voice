@@ -23,6 +23,18 @@ medium and to the dev split (`index`): the pilot embedded only training replies 
 the rest to find a topic's nuances. The vectors are of the pieces' own text (`kind` "reply"), which the pilot's
 situation search ("answered") never reads, so the two share the table without touching.
 
+**A brief, not only a prompt** (Jonathan, 2026-12-03, after writing his homepage with it): rewriting old prose kept
+its AI tells, and a prompt with the purpose and style packed in drifted. So `create` also takes the `facts` to get
+across (a list: every one used, nothing added), who it is for (`audience`), what it should do for them (`purpose`)
+and a `tone` (how formal); the facts and the purpose are part of what the examples are searched by, so a domain's own pieces
+come up. `published` asks for the person's careful writing for strangers (full stops, names spelt right) rather than
+their chat habits. The **web** mode is for a page of their own: there is no blog in the corpus, so it learns from
+their longer pieces written to be read (personal email, posts, forum comments, reviews of 60 words or more).
+
+**Check for additions**: models add reasons, motives and benefits nobody gave them, and the no-invention rule
+did not stop it. After writing, a second call lists each part of the text that says something the brief or the
+original text does not (`added`); with `strict` a third call takes them out.
+
 Everything the cloud model sees (the person's writing, the text, the source) may go to it (the person's decision,
 2026-11-28); none of it is kept: a result is returned to the caller and not stored."""
 
@@ -37,8 +49,9 @@ import json
 import random
 import statistics
 from collections.abc import Callable, Sequence
-from typing import Any, Literal
+from typing import Any, Literal, cast
 
+from pydantic import Field
 from sqlalchemy import Engine, delete, func, select
 from sqlalchemy.orm import Session
 from strata_python.clients import models as sm
@@ -53,6 +66,9 @@ from stratavoice.writing import layout, learn, pilot, strategies
 AUTO = "auto"
 TASKS = ("tweak", "create")
 Task = Literal["tweak", "create"]
+Tone = Literal["", "formal", "semi-informal", "casual"]
+WEB = "web"
+MAX_FACTS = 100
 VOTE = 25  # pieces whose media vote when the mode is `auto`
 EXCERPT = 600  # characters of each example shown back to the person
 MAX_TEXT = 20_000  # characters the text, source or message may be: longer is a mistake, not a task
@@ -73,14 +89,35 @@ MODES: dict[str, tuple[str, str]] = {
     "forum": ("Forum comment", "a comment on a forum (Reddit, YouTube)"),
     "review": ("Review", "a review written for strangers (Google Maps, Amazon)"),
     "prompt": ("Request to an assistant", "a request to an AI assistant (Claude or Grok)"),
+    WEB: ("Web page", "text for a web page or blog of their own, read by people who may not know them"),
 }
+
+# A mode that is not one corpus medium: the media it learns from and the shortest piece it shows. The corpus has no
+# blog, so a web page is written from the person's longer pieces meant to be read: not chat, not work mail.
+POOLS: dict[str, tuple[tuple[str, ...], int]] = {WEB: (("email-personal", "social", "forum", "review"), 60)}
+MEDIA = tuple(m for m in MODES if m not in POOLS)  # the corpus's own media: what is indexed and what `auto` votes on
+
+TONES: dict[str, str] = {
+    "formal": "formal: complete sentences, courteous and to the point, no slang",
+    "semi-informal": "semi-informal: relaxed and friendly, first person, contractions where they come naturally, "
+    "but clear and complete",
+    "casual": "casual: as relaxed as they are with friends",
+}
+
+PUBLISHED = """It will be published, for readers who may not know the person: write it as they write when they take \
+care over something strangers will read. Keep their words, rhythm and plainness, but use full sentences, capital \
+letters where they belong, a full stop at the end of every sentence and names spelt as their owners spell them; no \
+chat shorthand, and no dash lists unless it is a list."""
+
+FACTS_RULE = """Get every one of these facts across, in the person's own words, and make no claim that is not here: \
+no reasons, motives, benefits, comparisons, feelings about it or summing-up lines that the facts do not state."""
 
 WRITE_SYSTEM = """You write as a particular person, exactly as they would actually write it.
 
 Write only the text itself: no preamble, no notes, no quotation marks round it, and no subject line unless the \
 person's examples of this kind of writing start with one. Use the facts the prompt and the material give and nothing \
-else: never invent a name, date, number, place or promise that is not given; if something needed is missing, leave it \
-out. Where examples of the person's own writing are given, write as they write: their length, greeting and \
+else: never invent a name, date, number, place, promise, reason, motive or benefit that is not given; if something \
+needed is missing, leave it out. Where examples of the person's own writing are given, write as they write: their length, greeting and \
 sign-off or none, punctuation, capital letters, spelling, abbreviations, emoji, and how the text is spread over lines \
 and paragraphs. Where none are given, write as a typical person would."""
 
@@ -92,11 +129,28 @@ wording, length, greeting and sign-off or none, punctuation, capital letters, sp
 it is spread over lines and paragraphs, as the examples of the person's own writing show. If it already reads as they \
 would write it, change little. Write only the rewritten text: no preamble, no notes, no quotation marks round it."""
 
+CHECK_SYSTEM = """You check a written text against what its writer was given.
+
+List every part of the text that says something the given material does not: a fact, reason, motive, benefit, \
+comparison, claim about the reader, or summing-up that cannot be read from what was given. Rewording, the writer's \
+own manner, greetings and sign-offs, and words that only join the given facts are not additions. Answer only with \
+JSON, nothing before or after it: {"added": [{"text": "<the words, copied exactly from the text>", "why": "<what it \
+adds, in a few words>"}]}, with an empty list when nothing is added."""
+
+REVISE_SYSTEM = """You take parts out of a text. Delete each listed part, mending only the words around it so every \
+sentence still reads naturally and in the same voice; change nothing else. Write only the text: no preamble, no notes."""
+
+CHECK_TOKENS = 4000
+
 
 class ComposeIn(ApiModel):
     """What to write. `task` "tweak": `text` is the finished text, `prompt` an optional note on what to change ("shorter").
     `task` "create": `prompt` is what to write, `source` the material to use (facts, notes, anything pasted) and
-    `answering` the message being answered, if any. `medium` is one of `corpus.MEDIUMS` or `auto`; `words` the length
+    `answering` the message being answered, if any; `facts` the points to get across (every one used, nothing added),
+    `audience` who reads it and `purpose` what it should do for them, each optional (a create needs a prompt, facts or
+    a purpose). For both, `tone` how formal (blank: as the mode is), `published` written with care for
+    strangers, `check` whether to list what the text adds (`Composed.added`) and `strict` whether to take that out.
+    `medium` is one of `MODES` or `auto`; `words` the length
     wanted (blank: the typical length of the person's pieces like it); `strategy` a name from writing/strategies.py
     (blank: the `writer_strategy` setting); `model` a strata-models key from `info().models` that writes it (blank:
     the strategy's, else the `write` role's default)."""
@@ -106,19 +160,43 @@ class ComposeIn(ApiModel):
     prompt: str = ""
     source: str = ""
     answering: str = ""
+    facts: list[str] = Field(default_factory=list[str])
+    audience: str = ""
+    purpose: str = ""
+    tone: Tone = ""
+    published: bool = False
+    check: bool = True
+    strict: bool = False
     medium: str = AUTO
     words: int | None = None
     strategy: str | None = None
     model: str | None = None
 
-    def check(self) -> None:
+    @property
+    def points(self) -> list[str]:
+        """The facts given, each on its own, without list marks or blanks."""
+        return [p for p in (f.strip().lstrip("-*•").strip() for f in self.facts) if p]
+
+    def validate_request(self) -> None:
         """A request that cannot be answered is a 400 with the sentence, before any model is asked."""
         if self.task not in TASKS:
             raise ValueError(f"{self.task!r} is not a task; one of {', '.join(TASKS)}.")
-        needed = self.text if self.task == "tweak" else self.prompt
-        if not needed.strip():
-            raise ValueError("Give the text to rewrite." if self.task == "tweak" else "Say what to write.")
-        if max(map(len, (self.text, self.prompt, self.source, self.answering))) > MAX_TEXT:
+        if self.task == "tweak" and not self.text.strip():
+            raise ValueError("Give the text to rewrite.")
+        if self.task == "create" and not (self.prompt.strip() or self.points or self.purpose.strip()):
+            raise ValueError("Say what to write, or give the facts to get across.")
+        if len(self.facts) > MAX_FACTS:
+            raise ValueError(f"Give at most {MAX_FACTS} facts.")
+        parts = (
+            self.text,
+            self.prompt,
+            self.source,
+            self.answering,
+            self.audience,
+            self.purpose,
+            "\n".join(self.facts),
+        )
+        if max(map(len, parts)) > MAX_TEXT:
             raise ValueError(f"Each part may be at most {MAX_TEXT:,} characters.")
         if self.medium != AUTO and self.medium not in MODES:
             raise ValueError(f"{self.medium!r} is not a mode; auto or one of {', '.join(MODES)}.")
@@ -172,10 +250,19 @@ class Example(ApiModel):
     distance: float
 
 
+class Added(ApiModel):
+    """A part of the written text that says something it was not given (`text`, copied from it), and what it adds."""
+
+    text: str
+    why: str
+
+
 class Composed(ApiModel):
     """The writer's answer: the text, and everything it was made from so the person can judge it: the `medium` it was
     written in and who chose it (`chosen` "you" or "nearest"), the strategy and its pilot arm, the prompt's version,
-    the model, the cost when the service says, and the examples, the habits and the layout it was given."""
+    the model, the cost when the service says, and the examples, the habits and the layout it was given. `checked`
+    says whether the text was checked for additions (false when not asked, or the check could not be read), `added`
+    what it found, and `revised` that those parts were taken out (`strict`)."""
 
     text: str
     task: Task
@@ -191,6 +278,9 @@ class Composed(ApiModel):
     rules: list[str]
     negatives: int
     layout: str
+    checked: bool = False
+    added: list[Added] = Field(default_factory=list[Added])
+    revised: bool = False
 
 
 class Indexed(ApiModel):
@@ -211,6 +301,12 @@ def _readable(splits: Sequence[str]) -> list[Any]:
     return [Writing.split.in_(tuple(splits)), Writing.words >= pilot.EXAMPLE_MIN_WORDS, *pilot._usable()]
 
 
+def _in(medium: str) -> list[Any]:
+    """Pieces of `medium`'s pool: the medium itself, or a pooled mode's media and its shortest piece."""
+    media, shortest = POOLS.get(medium, ((medium,), 0))
+    return [Writing.medium.in_(media), Writing.words >= shortest]
+
+
 def info(db: Session) -> WriterInfo:
     """The strategies and every mode with its pieces and how many are indexed."""
     default = settings.SETTINGS.get("writer_strategy")
@@ -228,6 +324,19 @@ def info(db: Session) -> WriterInfo:
             .group_by(WritingVector.medium)
         )
     }
+    for mode in POOLS:  # a pooled mode counts its media's pieces that are long enough
+        pieces[mode] = int(
+            db.scalar(select(func.count()).select_from(Writing).where(*_readable(splits), *_in(mode))) or 0
+        )
+        indexed[mode] = int(
+            db.scalar(
+                select(func.count())
+                .select_from(WritingVector)
+                .join(Writing, Writing.key == WritingVector.key)
+                .where(WritingVector.kind == learn.REPLY, *_readable(splits), *_in(mode))
+            )
+            or 0
+        )
     try:
         written_by = [
             WriterModel(key=m.key, name=m.name, kind=m.kind, leaves=m.leaves, default=m.current)
@@ -261,8 +370,8 @@ def _index(db: Session, progress: Callable[..., None]) -> Indexed:
             select(WritingVector.key, WritingVector.text_hash).where(WritingVector.kind == learn.REPLY)
         )
     }
-    added: dict[str, int] = dict.fromkeys(MODES, 0)
-    for medium in MODES:
+    added: dict[str, int] = dict.fromkeys(MEDIA, 0)
+    for medium in MEDIA:
         rows = db.execute(
             select(Writing.key, Writing.text)
             .where(Writing.medium == medium, *_readable(_splits()))
@@ -305,10 +414,10 @@ def _near(
     k: int,
     splits: Sequence[str],
 ) -> list[tuple[Writing, float]]:
-    """The `k` pieces whose vector of `kind` is nearest `query`, in `medium` (any, when None), that may be shown."""
+    """The `k` pieces whose vector of `kind` is nearest `query`, in `medium`'s pool (any, when None), that may be shown."""
     where = [WritingVector.kind == kind, *_readable(splits)]
     if medium:
-        where.append(WritingVector.medium == medium)
+        where += _in(medium)
     found = nearest(
         db,
         WritingVector.vector,
@@ -329,11 +438,12 @@ def _vote(near: Sequence[tuple[Writing, float]]) -> str:
 
 
 def _query(req: ComposeIn) -> str:
-    """What the examples are chosen by: the text itself, or what is to be written about (the prompt, then the material
-    it uses): its start says what it is about."""
+    """What the examples are chosen by: the text itself, or what is to be written about (the prompt, the purpose, the
+    facts, then the material): the facts name the domain, so the person's pieces on the same subject come up."""
     if req.task == "tweak":
         return req.text[:EMBED_CHARS]
-    return f"{req.prompt}\n\n{req.source}"[:EMBED_CHARS].strip()
+    parts = (req.prompt, req.purpose, "\n".join(req.points), req.source)
+    return "\n\n".join(p.strip() for p in parts if p.strip())[:EMBED_CHARS]
 
 
 def _choose(
@@ -373,10 +483,7 @@ def _typical(db: Session, medium: str, splits: Sequence[str]) -> int:
     """The median length of the person's pieces in `medium` (of the newest `LAYOUT_SAMPLE`), the length asked for when
     the caller names none."""
     sample = db.scalars(
-        select(Writing.words)
-        .where(Writing.medium == medium, *_readable(splits))
-        .order_by(Writing.at.desc())
-        .limit(LAYOUT_SAMPLE)
+        select(Writing.words).where(*_in(medium), *_readable(splits)).order_by(Writing.at.desc()).limit(LAYOUT_SAMPLE)
     ).all()
     return max(MIN_WORDS, round(statistics.median(sample))) if sample else MIN_WORDS
 
@@ -385,7 +492,7 @@ def _layout(db: Session, medium: str, splits: Sequence[str], words: int) -> str:
     """The medium's measured layout as a target for a text of about `words` words (writing/layout.py)."""
     texts = db.scalars(
         select(Writing.text)
-        .where(Writing.medium == medium, Writing.words >= layout.MIN_WORDS, *_readable(splits))
+        .where(*_in(medium), Writing.words >= layout.MIN_WORDS, *_readable(splits))
         .order_by(Writing.at.desc())
         .limit(LAYOUT_SAMPLE)
     ).all()
@@ -441,6 +548,7 @@ def model_prompt(
         parts.append(
             f"Imitations of this person that were told apart from their real writing; do not write like these:\n\n{told}"
         )
+    parts += _brief(req)
     if req.task == "tweak":
         parts.append(
             f"The text to rewrite as this person would have written it:\n\n<text>\n{req.text.strip()}\n</text>"
@@ -452,15 +560,101 @@ def model_prompt(
         return "\n\n---\n\n".join(parts)
     if req.answering.strip():
         parts.append(f"The message being answered:\n\n{req.answering.strip()}")
+    if req.points:
+        parts.append("The facts to get across:\n\n" + "\n".join(f"- {p}" for p in req.points) + f"\n\n{FACTS_RULE}")
     if req.source.strip():
         parts.append(f"The material to use (facts, notes, anything the text may draw on):\n\n{req.source.strip()}")
-    parts.append(f"What to write:\n\n{req.prompt.strip()}")
+    if req.prompt.strip():
+        parts.append(f"What to write:\n\n{req.prompt.strip()}")
     parts.append(
         f"Write it about {req.words} words long."
         if req.words
         else f"Their pieces like this are typically about {words} words: follow that unless what to write needs more or less."
     )
     return "\n\n---\n\n".join(parts)
+
+
+def _brief(req: ComposeIn) -> list[str]:
+    """Who it is for, what it is for, how formal and whether it is published: the parts of the brief that are not
+    what it says."""
+    out: list[str] = []
+    if req.audience.strip():
+        out.append(f"Who will read it:\n\n{req.audience.strip()}")
+    if req.purpose.strip():
+        out.append(f"What it is for:\n\n{req.purpose.strip()}")
+    if req.tone:
+        out.append(f"How formal: {TONES[req.tone]}.")
+    if req.published:
+        out.append(PUBLISHED)
+    return out
+
+
+def _given(req: ComposeIn) -> str:
+    """Everything the writer was given to say, for the check: the original text of a tweak, else the brief."""
+    if req.task == "tweak":
+        given = [f"The original text:\n{req.text.strip()}", f"Asked to change as well: {req.prompt.strip()}"]
+    else:
+        given = [
+            f"What to write: {req.prompt.strip()}",
+            f"Who will read it: {req.audience.strip()}",
+            f"What it is for: {req.purpose.strip()}",
+            "Facts:\n" + "\n".join(f"- {p}" for p in req.points) if req.points else "",
+            f"Material:\n{req.source.strip()}",
+            f"The message being answered:\n{req.answering.strip()}",
+        ]
+    return "\n\n".join(g for g in given if g and not g.rstrip().endswith(":"))
+
+
+def parse_added(answer: str, text: str) -> list[Added] | None:
+    """The additions in the checker's answer that really are in `text` (compared without spacing), or None when the
+    answer is not the JSON asked for."""
+    start, end = answer.find("{"), answer.rfind("}")
+    try:
+        got: object = json.loads(answer[start : end + 1]) if start >= 0 else None
+    except json.JSONDecodeError:
+        return None
+    items: object = cast("dict[str, object]", got).get("added") if isinstance(got, dict) else None
+    if not isinstance(items, list):
+        return None
+    flat = " ".join(text.split())
+    out: list[Added] = []
+    for item in cast("list[object]", items):
+        if not isinstance(item, dict):
+            continue
+        entry = cast("dict[str, object]", item)
+        part, why = entry.get("text"), entry.get("why")
+        if isinstance(part, str) and part.strip() and " ".join(part.split()) in flat:
+            out.append(Added(text=part.strip(), why=why.strip() if isinstance(why, str) else ""))
+    return out
+
+
+def _check(req: ComposeIn, text: str, model: str | None) -> tuple[list[Added] | None, float]:
+    """What the text says that it was not given, by one more call to the `write` role (None when the answer could
+    not be read), and what the call cost."""
+    params: dict[str, Any] = {
+        "prompt": f"<given>\n{_given(req)}\n</given>\n\n<text>\n{text}\n</text>",
+        "system": CHECK_SYSTEM,
+        "max_tokens": CHECK_TOKENS,
+    }
+    result, _ = pilot._call(pilot.WRITE, params, "the text was not checked", model=model, priority="high")
+    return parse_added(pilot._text(result), text), _cost(result)
+
+
+def _revise(text: str, added: Sequence[Added], model: str | None) -> tuple[str, float]:
+    """`text` with the additions taken out, by one more call; the text as it was if the answer is empty."""
+    listed = "\n".join(f"- {a.text}" for a in added)
+    params: dict[str, Any] = {
+        "prompt": f"<text>\n{text}\n</text>\n\nThe parts to take out:\n{listed}",
+        "system": REVISE_SYSTEM,
+        "max_tokens": pilot.MAX_TOKENS,
+    }
+    result, _ = pilot._call(pilot.WRITE, params, "the additions were not taken out", model=model, priority="high")
+    return pilot._text(result) or text, _cost(result)
+
+
+def _cost(result: sm.Json) -> float:
+    cost = result.get("cost_usd")
+    return float(cost) if isinstance(cost, (int, float)) else 0.0
 
 
 def _excerpt(text: str) -> str:
@@ -470,7 +664,7 @@ def _excerpt(text: str) -> str:
 def compose(db: Session, src: Engine, req: ComposeIn) -> Composed:
     """The text, in the person's voice: the strategy's examples, rules and layout chosen for the request, one call to
     the `write` role. Nothing is stored."""
-    req.check()
+    req.validate_request()
     strat = strategies.get(req.strategy or settings.SETTINGS.get("writer_strategy"))
     with pilot._between_calls(db):
         db.commit()  # nothing open while a model works
@@ -502,6 +696,20 @@ def compose(db: Session, src: Engine, req: ComposeIn) -> Composed:
     if not text:
         raise pilot.PilotFailed("The writer answered with nothing. Try again.")
     cost = result.get("cost_usd")
+    spent = _cost(result)
+    added: list[Added] | None = None
+    revised = False
+    # The text is written: a check or revision that fails leaves it as it is (unchecked) rather than losing it.
+    try:
+        if req.check:
+            added, more = _check(req, text, model)
+            spent += more
+            if added and req.strict:
+                text, more = _revise(text, added, model)
+                spent += more
+                revised = True
+    except (sm.Unavailable, sm.JobFailed, pilot.PilotFailed, TimeoutError):
+        pass
     return Composed(
         text=text,
         task=req.task,
@@ -512,7 +720,7 @@ def compose(db: Session, src: Engine, req: ComposeIn) -> Composed:
         arm=strat.arm,
         prompt_version=strategies.PROMPT,
         model=model,
-        cost_usd=float(cost) if isinstance(cost, (int, float)) else None,
+        cost_usd=spent if isinstance(cost, (int, float)) else None,
         examples=[
             Example(
                 id=w.id,
@@ -528,6 +736,9 @@ def compose(db: Session, src: Engine, req: ComposeIn) -> Composed:
         rules=rules,
         negatives=len(told),
         layout=spacing,
+        checked=added is not None,
+        added=added or [],
+        revised=revised,
     )
 
 

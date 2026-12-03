@@ -308,6 +308,7 @@ const MODES = [
   ['forum', 'Forum comment', 3200],
   ['review', 'Review', 120],
   ['prompt', 'Request to an assistant', 2300],
+  ['web', 'Web page', 2700],
 ] as const
 
 const STRATEGIES: WriterInfo['strategies'] = [
@@ -356,25 +357,30 @@ export const writerInfo: WriterInfo = {
 export const writerNotIndexed: WriterInfo = { ...writerInfo, modes: writerInfo.modes.map(m => ({ ...m, indexed: 0 })) }
 
 /** What the server answers a request with: the text is marked by its task, the mode is the one named or the
- *  nearest (work email), and three of the person's pieces stand in as the examples. */
+ *  nearest (work email), and three of the person's pieces stand in as the examples. Written from facts, it adds one
+ *  selling line nobody gave it, which the check lists (or, strict, takes out), as the real writer tends to. */
 export function composed(body: unknown): Composed {
   const req = body as ComposeIn
   const auto = !req.medium || req.medium === 'auto'
   const medium = auto ? 'email-work' : req.medium
   const label = (MODES.find(m => m[0] === medium) ?? MODES[0])[1]
   const strategy = STRATEGIES.find(s => s.name === req.strategy) ?? STRATEGIES[0]
+  const facts = req.task === 'create' ? (req.facts ?? []).filter(f => f.trim()) : []
   return {
     text:
       req.task === 'tweak'
         ? `Hi both,\n\n${(req.text ?? '').trim()}\n\nCheers, J`
-        : `Thanks for sending that over.\n\n${(req.prompt ?? '').trim()}\n\nCheers, J`,
+        : `Thanks for sending that over.\n\n${[req.prompt ?? '', ...facts]
+            .map(t => t.trim())
+            .filter(Boolean)
+            .join(' ')}${facts.length && !req.strict ? ` ${SELLING}` : ''}\n\nCheers, J`,
     task: req.task,
     medium,
     label,
     chosen: auto ? 'nearest' : 'you',
     strategy: strategy.name,
     arm: strategy.arm,
-    prompt_version: '2026-12-02',
+    prompt_version: '2026-12-03',
     model: req.model ?? 'claude-sonnet-5-5-api',
     cost_usd: 0.012,
     examples: [
@@ -400,5 +406,10 @@ export function composed(body: unknown): Composed {
     rules: strategy.rules ? ['Starts with the answer, no greeting', 'Signs off with just “J”'] : [],
     negatives: strategy.negatives,
     layout: strategy.layout ? 'About 2 blank lines per 100 words.' : '',
+    checked: req.check !== false,
+    added: facts.length && req.check !== false ? [{ text: SELLING, why: 'a claim the facts do not make' }] : [],
+    revised: Boolean(facts.length && req.strict && req.check !== false),
   }
 }
+
+const SELLING = 'Honestly it is the best thing I have made.'
