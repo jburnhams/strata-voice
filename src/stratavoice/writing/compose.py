@@ -70,6 +70,7 @@ Task = Literal["tweak", "create"]
 Tone = Literal["", "formal", "semi-informal", "casual"]
 WEB = "web"
 MAX_FACTS = 100
+WRAPPED = re.compile(r"^\s*<text>\s*|\s*</text>\s*$")
 BULLET = re.compile(r"^\s*(?:[-*•]\s+|•)")
 VOTE = 25  # pieces whose media vote when the mode is `auto`
 EXCERPT = 600  # characters of each example shown back to the person
@@ -140,7 +141,8 @@ JSON, nothing before or after it: {"added": [{"text": "<the words, copied exactl
 adds, in a few words>"}]}, with an empty list when nothing is added."""
 
 REVISE_SYSTEM = """You take parts out of a text. Delete each listed part, mending only the words around it so every \
-sentence still reads naturally and in the same voice; change nothing else. Write only the text: no preamble, no notes."""
+sentence still reads naturally and in the same voice; change nothing else. Write only the text, without the \
+<text> tags round it: no preamble, no notes."""
 
 CHECK_TOKENS = 4000
 
@@ -655,7 +657,8 @@ def _revise(text: str, added: Sequence[Added], model: str | None) -> tuple[str |
         "max_tokens": pilot.MAX_TOKENS,
     }
     result, _ = pilot._call(pilot.WRITE, params, "the additions were not taken out", model=model, priority="high")
-    revised = pilot._text(result)
+    # The model sometimes answers in the <text> tags it was given the text in: they are not part of it.
+    revised = WRAPPED.sub("", pilot._text(result)).strip()
     return (revised if revised and revised != text.strip() else None), _cost(result)
 
 

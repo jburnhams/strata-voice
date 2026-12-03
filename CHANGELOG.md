@@ -4,6 +4,11 @@ Newest first, grouped by day. One entry per change, in the same commit or PR as 
 
 ## 2026-12-03
 
+**strata-voice: a strict revision no longer keeps the `<text>` tags (branch `claude/writer-revise-tags`)**
+Found redrafting jonathanburnhams.com's Code page with the deployed writer: rom-scout's revision came back wrapped in the `<text>` tags the text was sent in.
+- `src/stratavoice/writing/compose.py`: `_revise` strips a wrapping `<text>`…`</text>` (`WRAPPED`), and `REVISE_SYSTEM` asks for the text without them.
+- `tests/unit/test_writing_compose.py`: a tagged revision.
+
 **strata-voice: the writer writes from a brief (facts, audience, purpose, tone), checks what it adds, and has a web page mode (branch `claude/writer-facts`)**
 Jonathan, after using the writer for his homepage: "alter the generate mode to take a list of facts and an audience / purpose / premise", "do all" of: separate brief fields, a check for added claims, a published setting, a long-form mode; "for the embeddings look up then I think use facts too as that may find domain specific comparators as well". Prompt version `2026-12-03`.
 - `src/stratavoice/writing/compose.py`: `ComposeIn.facts`, `audience`, `purpose`, `tone`, `published`, `check`, `strict` (a create needs a prompt, facts or a purpose; `check()` is now `validate_request()`, since `check` is a field); the facts and purpose go into the search query; **new** mode `web` (`POOLS`: longer pieces of personal email, social, forum, review; `MEDIA` is the corpus's own media, what is indexed); `FACTS_RULE`, `PUBLISHED`, `TONES`; the no-invention rule also names reasons, motives and benefits; **new** `CHECK_SYSTEM`/`REVISE_SYSTEM`, `parse_added`, `Added`, and `Composed.checked`, `added`, `revised` (a failed check leaves the text unchecked); the cost is every call's.

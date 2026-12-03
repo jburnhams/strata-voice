@@ -459,6 +459,12 @@ def test_what_the_text_adds_is_listed_and_with_strict_taken_out(
     assert got.added == [compose.Added(text="It will be great.", why="a promise")]
     strict = compose.compose(db_session, writing_source.engine, req.model_copy(update={"strict": True}))
     assert (strict.text, strict.revised) == ("Pitch at 10.", True)
+    served.results["write"] = lambda p: (
+        {"text": "<text>\nPitch at 10.\n</text>"} if p["system"] == compose.REVISE_SYSTEM else answer(p)
+    )
+    tagged = compose.compose(db_session, writing_source.engine, req.model_copy(update={"strict": True}))
+    assert (tagged.text, tagged.revised) == ("Pitch at 10.", True)  # the tags it was given the text in are dropped
+    served.results["write"] = answer
     assert strict.cost_usd == pytest.approx(0.007)
     revise_answer = served.results["write"]
     revise = served.jobs[-1]["params"]
