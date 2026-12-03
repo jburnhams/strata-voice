@@ -41,6 +41,7 @@ from typing import Any, Literal
 
 from sqlalchemy import Engine, delete, func, select
 from sqlalchemy.orm import Session
+from strata_python.clients import models as sm
 from strata_python.contracts import ApiModel
 from strata_python.db.vectors import nearest
 from strata_python.tasks.progress import report_progress
@@ -97,7 +98,8 @@ class ComposeIn(ApiModel):
     `task` "create": `prompt` is what to write, `source` the material to use (facts, notes, anything pasted) and
     `answering` the message being answered, if any. `medium` is one of `corpus.MEDIUMS` or `auto`; `words` the length
     wanted (blank: the typical length of the person's pieces like it); `strategy` a name from writing/strategies.py
-    (blank: the `writer_strategy` setting)."""
+    (blank: the `writer_strategy` setting); `model` a strata-models key from `info().models` that writes it (blank:
+    the strategy's, else the `write` role's default)."""
 
     task: Task
     text: str = ""
@@ -107,6 +109,7 @@ class ComposeIn(ApiModel):
     medium: str = AUTO
     words: int | None = None
     strategy: str | None = None
+    model: str | None = None
 
     def check(self) -> None:
         """A request that cannot be answered is a 400 with the sentence, before any model is asked."""
@@ -135,12 +138,25 @@ class Mode(ApiModel):
     indexed: int
 
 
+class WriterModel(ApiModel):
+    """A model that can write (a strata-models key, for `ComposeIn.model`), with where it runs and whether the text
+    leaves this machine; `default` marks the one the `write` role uses when none is asked for."""
+
+    key: str
+    name: str
+    kind: str
+    leaves: bool
+    default: bool
+
+
 class WriterInfo(ApiModel):
-    """What the Write screen needs: the strategies and the default, the modes with their counts."""
+    """What the Write screen needs: the strategies and the default, the modes with their counts, and the models that
+    can write (none when strata-models cannot be reached: the screen then offers only the default)."""
 
     strategies: list[strategies.Strategy]
     default: str
     modes: list[Mode]
+    models: list[WriterModel]
 
 
 class Example(ApiModel):
@@ -212,7 +228,15 @@ def info(db: Session) -> WriterInfo:
             .group_by(WritingVector.medium)
         )
     }
+    try:
+        written_by = [
+            WriterModel(key=m.key, name=m.name, kind=m.kind, leaves=m.leaves, default=m.current)
+            for m in sm.role_models(pilot.WRITE)
+        ]
+    except (sm.Unavailable, sm.JobFailed):
+        written_by = []  # strata-models is down: the writer still shows what it can, and the default model writes
     return WriterInfo(
+        models=written_by,
         strategies=list(strategies.STRATEGIES),
         default=default,
         modes=[
@@ -322,7 +346,7 @@ def _choose(
     chosen: list[tuple[Writing, float]] = []
     if strat.situation and req.answering.strip():
         db.commit()  # the vote for the mode just read: nothing stays open while the message answered is embedded
-        asked = learn._vectors([req.answering[:EMBED_CHARS]])[0][0]
+        asked = learn._vectors([req.answering[:EMBED_CHARS]], "high")[0][0]
         found = _near(db, learn.ANSWERED, medium, asked, strat.examples - strat.examples // 2 + 1, strat.splits)
         # A tweak is never shown its own text as an example of the target, however it was found.
         chosen = [(w, d) for w, d in found if not (req.task == "tweak" and " ".join(w.text.split()) == own)]
@@ -451,7 +475,7 @@ def compose(db: Session, src: Engine, req: ComposeIn) -> Composed:
     with pilot._between_calls(db):
         db.commit()  # nothing open while a model works
         # one embedding of the request serves both the vote for the mode and the search for examples
-        topic_at = learn._vectors([_query(req)])[0][0] if strat.examples or req.medium == AUTO else None
+        topic_at = learn._vectors([_query(req)], "high")[0][0] if strat.examples or req.medium == AUTO else None
         medium, chosen = _medium(db, req, strat, topic_at)
         shown = _choose(db, src, req, strat, medium, topic_at or []) if strat.examples else []
         if strat.examples and not shown:
@@ -471,7 +495,9 @@ def compose(db: Session, src: Engine, req: ComposeIn) -> Composed:
             "system": TWEAK_SYSTEM if req.task == "tweak" else WRITE_SYSTEM,
             "max_tokens": pilot.MAX_TOKENS,
         }
-        result, model = pilot._call(pilot.WRITE, params, "nothing was written", model=strat.model)
+        result, model = pilot._call(
+            pilot.WRITE, params, "nothing was written", model=req.model or strat.model, priority="high"
+        )  # a person is waiting: high priority, so never a batch
     text = pilot._text(result)
     if not text:
         raise pilot.PilotFailed("The writer answered with nothing. Try again.")

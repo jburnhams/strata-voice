@@ -258,6 +258,36 @@ def test_a_tweak_found_by_what_it_answered_is_not_shown_its_own_text_either(
     assert archive["chat"].id not in [e.id for e in got.examples]
 
 
+def test_a_request_asks_for_high_priority_and_for_the_model_chosen(
+    db_session: Session, archive: dict[str, Writing], writing_source: Source, served: FakeModels
+) -> None:
+    served.choices["write"] = [
+        {"key": "small", "name": "Small"},
+        {"key": "big", "name": "Big", "kind": "api", "leaves": True},
+    ]
+    served.models["write"] = "small"
+    compose.index(db_session)
+    assert {j["priority"] for j in served.jobs if j["role"] == "text-embed"} == {"normal"}  # the bulk index can wait
+    before = len(served.jobs)
+    compose.compose(
+        db_session,
+        writing_source.engine,
+        compose.ComposeIn(
+            task="tweak", text="football?", answering="Football on Saturday?", medium="chat-direct", model="big"
+        ),
+    )
+    asked = served.jobs[before:]
+    assert {j["priority"] for j in asked} == {"high"}  # a person is waiting: not a batch, not behind the queue
+    assert [j["model"] for j in asked if j["role"] == "write"] == ["big"]
+    info = compose.info(db_session)
+    assert [(m.key, m.default, m.leaves, m.kind) for m in info.models] == [
+        ("small", True, False, "local"),
+        ("big", False, True, "api"),
+    ]
+    served.down = True
+    assert compose.info(db_session).models == []  # strata-models is down: the default model will write
+
+
 def test_auto_asks_the_nearest_pieces_which_medium_this_is(
     db_session: Session, archive: dict[str, Writing], writing_source: Source, served: FakeModels
 ) -> None:
@@ -455,6 +485,8 @@ def test_the_writer_is_also_an_mcp_server(client: TestClient, writing_source: So
         "WRITTEN\n\n(Written as Chat with one person, the mode asked for; method learnt"
     )
     assert "Make it about 5 words" in prompts(served)[-1]
+    call("tweak_text", text="Would you like football?", mode="chat-direct", model="big")
+    assert [j["model"] for j in served.jobs if j["role"] == "write"][-1] == "big"  # the chosen model reaches the job
     made = call("write_text", prompt="Say yes", source="pitch at 10", answering="Football?", method="plain")
     assert "the nearest of the person's writing; method plain (A0)" in made["content"][0]["text"]
     assert "pitch at 10" in prompts(served)[-1]

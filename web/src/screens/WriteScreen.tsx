@@ -84,10 +84,22 @@ function Writer({ task, info }: { task: 'tweak' | 'create'; info: WriterInfo }) 
   const [result, setResult] = useState<Composed | null>(null)
   const [mode] = useSearchParam('mode', { default: 'auto', parse: raw => raw === 'auto' || info.modes.some(m => m.medium === raw) })
   const [method] = useSearchParam('method', { default: info.default, parse: raw => info.strategies.some(s => s.name === raw) })
+  const [chosenModel] = useSearchParam('model', { default: '', parse: raw => info.models.some(m => m.key === raw) })
   const strategy = info.strategies.find(s => s.name === method)
+  const picked = info.models.find(m => (chosenModel ? m.key === chosenModel : m.default)) // Default is a model too: its provider gets the text
   const go = useAsyncAction(
     async () => {
-      const body: ComposeIn = { task, text, prompt, source, answering, medium: mode, words: null, strategy: method }
+      const body: ComposeIn = {
+        task,
+        text,
+        prompt,
+        source,
+        answering,
+        medium: mode,
+        words: null,
+        strategy: method,
+        model: chosenModel || null,
+      }
       setResult(await api.post('/api/writing/compose', { json: body }))
     },
     {
@@ -133,7 +145,7 @@ function Writer({ task, info }: { task: 'tweak' | 'create'; info: WriterInfo }) 
           </>
         )}
         <div className="flex flex-wrap items-start gap-4">
-          <Field label="Mode" className="w-64" hint="Which of your writing to learn from.">
+          <Field label="Mode" className="w-56" hint="Which of your writing to learn from.">
             <NativeSelect param="mode" paramDefault="auto">
               <option value="auto">Let my writing decide</option>
               {info.modes.map(m => (
@@ -143,7 +155,7 @@ function Writer({ task, info }: { task: 'tweak' | 'create'; info: WriterInfo }) 
               ))}
             </NativeSelect>
           </Field>
-          <Field label="Method" className="w-64" hint={strategy?.description}>
+          <Field label="Method" className="w-56" hint={strategy?.description}>
             <NativeSelect param="method" paramDefault={info.default}>
               {info.strategies.map(s => (
                 <option key={s.name} value={s.name}>
@@ -152,6 +164,22 @@ function Writer({ task, info }: { task: 'tweak' | 'create'; info: WriterInfo }) 
               ))}
             </NativeSelect>
           </Field>
+          {info.models.length > 0 && (
+            <Field
+              label="Model"
+              className="w-56"
+              hint={picked?.leaves ? 'Your text goes to this model’s provider.' : 'Which model writes it.'}
+            >
+              <NativeSelect param="model" paramDefault="">
+                <option value="">Default{info.models.find(m => m.default) ? ` (${info.models.find(m => m.default)?.name})` : ''}</option>
+                {info.models.map(m => (
+                  <option key={m.key} value={m.key}>
+                    {m.name}
+                  </option>
+                ))}
+              </NativeSelect>
+            </Field>
+          )}
         </div>
         <div>
           <AsyncButton

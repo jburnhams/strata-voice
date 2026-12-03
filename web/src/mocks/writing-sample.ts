@@ -344,6 +344,11 @@ const STRATEGIES: WriterInfo['strategies'] = [
 export const writerInfo: WriterInfo = {
   strategies: STRATEGIES,
   default: 'learnt',
+  models: [
+    { key: 'claude-sonnet-5-5-api', name: 'Claude Sonnet 5.5', kind: 'api', leaves: true, default: true },
+    { key: 'claude-opus-5-5-api', name: 'Claude Opus 5.5', kind: 'api', leaves: true, default: false },
+    { key: 'qwen3-32b', name: 'Qwen3 32B (local)', kind: 'local', leaves: false, default: false },
+  ],
   modes: MODES.map(([medium, label, pieces]) => ({ medium, label, pieces, indexed: medium === 'review' ? 0 : pieces })),
 }
 
@@ -370,7 +375,7 @@ export function composed(body: unknown): Composed {
     strategy: strategy.name,
     arm: strategy.arm,
     prompt_version: '2026-12-02',
-    model: 'claude-sonnet-5.5',
+    model: req.model ?? 'claude-sonnet-5-5-api',
     cost_usd: 0.012,
     examples: [
       {

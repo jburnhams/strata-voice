@@ -606,7 +606,8 @@ export interface components {
          *     `task` "create": `prompt` is what to write, `source` the material to use (facts, notes, anything pasted) and
          *     `answering` the message being answered, if any. `medium` is one of `corpus.MEDIUMS` or `auto`; `words` the length
          *     wanted (blank: the typical length of the person's pieces like it); `strategy` a name from writing/strategies.py
-         *     (blank: the `writer_strategy` setting).
+         *     (blank: the `writer_strategy` setting); `model` a strata-models key from `info().models` that writes it (blank:
+         *     the strategy's, else the `write` role's default).
          */
         ComposeIn: {
             /**
@@ -619,6 +620,8 @@ export interface components {
              * @default auto
              */
             medium: string;
+            /** Model */
+            model?: string | null;
             /**
              * Prompt
              * @default
@@ -1317,15 +1320,35 @@ export interface components {
         };
         /**
          * WriterInfo
-         * @description What the Write screen needs: the strategies and the default, the modes with their counts.
+         * @description What the Write screen needs: the strategies and the default, the modes with their counts, and the models that
+         *     can write (none when strata-models cannot be reached: the screen then offers only the default).
          */
         WriterInfo: {
             /** Default */
             default: string;
+            /** Models */
+            models: components["schemas"]["WriterModel"][];
             /** Modes */
             modes: components["schemas"]["Mode"][];
             /** Strategies */
             strategies: components["schemas"]["Strategy"][];
+        };
+        /**
+         * WriterModel
+         * @description A model that can write (a strata-models key, for `ComposeIn.model`), with where it runs and whether the text
+         *     leaves this machine; `default` marks the one the `write` role uses when none is asked for.
+         */
+        WriterModel: {
+            /** Default */
+            default: boolean;
+            /** Key */
+            key: string;
+            /** Kind */
+            kind: string;
+            /** Leaves */
+            leaves: boolean;
+            /** Name */
+            name: string;
         };
         /**
          * WritingOut
