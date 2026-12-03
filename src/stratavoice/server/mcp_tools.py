@@ -111,7 +111,15 @@ def add_mcp(
         layout, keeping everything it says. Uses their own nearest writing as examples. The text goes to a cloud
         model."""
         return run(
-            compose.ComposeIn(task="tweak", text=a.text, prompt=a.note, medium=a.mode, words=a.words, strategy=a.method)
+            compose.ComposeIn(
+                task="tweak",
+                text=a.text,
+                prompt=a.note,
+                medium=a.mode,
+                words=a.words,
+                strategy=a.method,
+                model=a.model,
+            )
         )
 
     @server.tool(input=WriteArgs, annotations={"readOnlyHint": True, "openWorldHint": True})

@@ -485,6 +485,8 @@ def test_the_writer_is_also_an_mcp_server(client: TestClient, writing_source: So
         "WRITTEN\n\n(Written as Chat with one person, the mode asked for; method learnt"
     )
     assert "Make it about 5 words" in prompts(served)[-1]
+    call("tweak_text", text="Would you like football?", mode="chat-direct", model="big")
+    assert [j["model"] for j in served.jobs if j["role"] == "write"][-1] == "big"  # the chosen model reaches the job
     made = call("write_text", prompt="Say yes", source="pitch at 10", answering="Football?", method="plain")
     assert "the nearest of the person's writing; method plain (A0)" in made["content"][0]["text"]
     assert "pitch at 10" in prompts(served)[-1]

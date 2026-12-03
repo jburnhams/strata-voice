@@ -86,7 +86,7 @@ function Writer({ task, info }: { task: 'tweak' | 'create'; info: WriterInfo }) 
   const [method] = useSearchParam('method', { default: info.default, parse: raw => info.strategies.some(s => s.name === raw) })
   const [chosenModel] = useSearchParam('model', { default: '', parse: raw => info.models.some(m => m.key === raw) })
   const strategy = info.strategies.find(s => s.name === method)
-  const picked = info.models.find(m => m.key === chosenModel)
+  const picked = info.models.find(m => (chosenModel ? m.key === chosenModel : m.default)) // Default is a model too: its provider gets the text
   const go = useAsyncAction(
     async () => {
       const body: ComposeIn = {

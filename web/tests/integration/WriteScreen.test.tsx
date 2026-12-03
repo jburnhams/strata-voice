@@ -77,6 +77,7 @@ describe('Write', () => {
     const { user } = openApp('/write')
     const model = await screen.findByRole('combobox', { name: 'Model' })
     expect(model).toHaveValue('')
+    expect(model).toHaveAccessibleDescription('Your text goes to this model’s provider.') // the default is a cloud model too
     expect(screen.getByRole('option', { name: 'Default (Claude Sonnet 5.5)' })).toBeInTheDocument()
     await user.selectOptions(model, 'claude-opus-5-5-api')
     expect(model).toHaveAccessibleDescription('Your text goes to this model’s provider.')
