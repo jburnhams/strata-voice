@@ -321,6 +321,7 @@ def _choose(
     own = " ".join((req.text or "").split())
     chosen: list[tuple[Writing, float]] = []
     if strat.situation and req.answering.strip():
+        db.commit()  # the vote for the mode just read: nothing stays open while the message answered is embedded
         asked = learn._vectors([req.answering[:EMBED_CHARS]])[0][0]
         found = _near(db, learn.ANSWERED, medium, asked, strat.examples - strat.examples // 2 + 1, strat.splits)
         # A tweak is never shown its own text as an example of the target, however it was found.

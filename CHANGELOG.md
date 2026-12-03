@@ -9,6 +9,7 @@ Jonathan: "update to strata-python". The writer's companion strata-python PR (#1
 - `pyproject.toml`, `uv.lock`: `strata-python[db]>=0.4.2,<0.5`.
 - `src/stratavoice/writing/learn.py`: `_vectors` calls `embed_text` (batching, one model for every batch, one vector per text checked) instead of its own loop, and keeps the sentences it already gave a down, slow or failing strata-models. `pilot.py`'s own embedding loop is left as it is (the corpus thread is changing that file).
 - `src/stratavoice/server/mcp_tools.py`: the three tools are written with `@server.tool` and pydantic input models (the schema and the argument checks come from them), so no hand-written JSON schemas or argument parsing; the tool names, schemas' choices and answers are the same.
+- `src/stratavoice/writing/compose.py`: the transaction from the mode vote is committed before the message answered is embedded (the shared Postgres ends one idle for 2 minutes; found in review).
 - `tests/unit/test_writing_pilot.py`, `tests/unit/test_writing_compose.py`: the changed sentence for a wrong vector count, strata-models down or slow while embedding, and the indexed answer of `list_writing_modes`.
 
 ## 2026-12-02
