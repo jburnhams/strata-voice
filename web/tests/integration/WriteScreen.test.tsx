@@ -53,10 +53,10 @@ describe('Write', () => {
   })
 
   it('writes from facts for an audience and purpose, and lists or takes out what it adds', async () => {
-    let sent: Record<string, unknown> = {}
     const { user } = openApp('/write?task=create&mode=web&tone=semi-informal')
-    server.events.on('request:start', async ({ request }) => {
-      if (request.method === 'POST' && request.url.endsWith('/api/writing/compose')) sent = await request.clone().json()
+    const bodies: Promise<unknown>[] = []
+    server.events.on('request:start', ({ request }) => {
+      if (request.method === 'POST' && request.url.endsWith('/api/writing/compose')) bodies.push(request.clone().json())
     })
     await user.type(await screen.findByRole('textbox', { name: 'Facts to get across' }), 'Runs ultramarathons{Enter}Writes code')
     await user.type(screen.getByRole('textbox', { name: 'Who it is for' }), 'visitors')
@@ -64,6 +64,7 @@ describe('Write', () => {
     await user.click(screen.getByRole('checkbox', { name: 'For strangers to read (published)' }))
     await user.click(screen.getByRole('button', { name: 'Write it' }))
     const result = await screen.findByRole('region', { name: 'Result' })
+    const sent = await bodies[0]
     expect(sent).toMatchObject({
       facts: ['Runs ultramarathons', 'Writes code'],
       audience: 'visitors',
