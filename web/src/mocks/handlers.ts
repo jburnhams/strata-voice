@@ -525,6 +525,12 @@ export const pilotAnswerFails = http.post(at(paths.pilotPair), down)
 export const writingMany = http.get(at(paths.writingPage), ({ request }) => HttpResponse.json(writingPage(request.url, manyWriting)))
 
 /** The writer's modes with nothing indexed yet (`strata-voice writing compose index` not run). */
+/** strata-models cannot be reached, so the server lists no models and the screen offers only the default. */
+export const writerWithoutModels = http.get(at(paths.compose), () => HttpResponse.json({ ...writerInfo, models: [] }))
+/** Models listed, none of them the role's default (the default is not callable here). */
+export const writerNoDefault = http.get(at(paths.compose), () =>
+  HttpResponse.json({ ...writerInfo, models: writerInfo.models.map(m => ({ ...m, default: false })) }),
+)
 export const writerEmpty = http.get(at(paths.compose), () => HttpResponse.json(writerNotIndexed))
 /** The writer refusing, as the server does for a mode with no indexed writing. */
 export const writerRefuses = http.post(at(paths.compose), () =>

@@ -4,6 +4,14 @@ Newest first, grouped by day. One entry per change, in the same commit or PR as 
 
 ## 2026-12-03
 
+**strata-voice: the writer takes a choice of model, and a waiting person's requests go at high priority (branch `claude/project-thread-t3xqoh`)**
+Jonathan: "it should allow a choice of model to use", "strata-models should have an endpoint listing them", and "requests from UI should be submitted to strata models as high priority, not batch". Companion PRs: strata-models `GET /api/roles/{role}/models`, strata-python `clients.models.role_models`. **Correction to the first writer PR:** its write call went in at normal priority, which strata-models queues in bulk and, for a Claude model, sends through the batch API (minutes, half price); it is now high.
+- `src/stratavoice/writing/compose.py`: `ComposeIn.model` (a strata-models key; blank: the strategy's, else the role's default), `WriterInfo.models` (**new** `WriterModel`: key, name, kind, whether the text leaves this machine, default; empty when strata-models is down), and the write call and the request's embeddings at high priority.
+- `src/stratavoice/writing/pilot.py` (`_call` takes a priority), `src/stratavoice/writing/learn.py` (`_vectors` takes one): the pilot and the index stay normal.
+- `src/stratavoice/cli.py` (`writing compose tweak|create --model KEY`, `modes` lists the models), `src/stratavoice/server/mcp_tools.py` (a `model` argument, and `list_writing_modes` lists them).
+- `web/src/screens/WriteScreen.tsx`: a Model field (URL param `model`, the default's name shown, a note when the text goes to a provider; hidden when none are listed); `web/src/mocks/`, `web/openapi.json`, `web/src/api.generated.ts`, `web/tests/integration/WriteScreen.test.tsx`, the Write baselines (**changed**: the new field; the three fields are narrower so they stay on one row).
+- `tests/unit/test_writing_compose.py`, `docs/written-voice.md`.
+
 **strata-voice: move onto strata-python 0.4.2 (`embed_text`, `McpServer.tool`) (branch `claude/project-thread-t3xqoh`)**
 Jonathan: "update to strata-python". The writer's companion strata-python PR (#126) is released in 0.4.2, so the two things it was waiting for are done.
 - `pyproject.toml`, `uv.lock`: `strata-python[db]>=0.4.2,<0.5`.

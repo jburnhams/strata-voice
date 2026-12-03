@@ -367,6 +367,9 @@ def cmd_writing_compose(args: argparse.Namespace) -> int:
             return 0
         for m in known.modes:
             print(f"  {m.medium:15} {m.label:24} {m.indexed:7} of {m.pieces:7} indexed")
+        for wm in known.models:
+            where = "leaves this machine" if wm.leaves else "stays here"
+            print(f"  model {wm.key:28} {wm.name} ({wm.kind}, {where}){', default' if wm.default else ''}")
         for st in known.strategies:
             print(
                 f"  strategy {st.name:10} ({st.arm}{', default' if st.name == known.default else ''}): {st.description}"
@@ -375,7 +378,7 @@ def cmd_writing_compose(args: argparse.Namespace) -> int:
     if args.step == "tweak":
         req = compose.ComposeIn(
             task="tweak", text=_read_text(args.file), prompt=args.note or "", medium=args.medium, words=args.words,
-            strategy=args.strategy,
+            strategy=args.strategy, model=args.model,
         )  # fmt: skip
     else:
         req = compose.ComposeIn(
@@ -386,6 +389,7 @@ def cmd_writing_compose(args: argparse.Namespace) -> int:
             medium=args.medium,
             words=args.words,
             strategy=args.strategy,
+            model=args.model,
         )
     got = _with_source(functools.partial(compose.compose, req=req))
     if args.json:
@@ -512,6 +516,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         c.add_argument("--medium", default="auto", help="the mode: auto (the nearest of your writing) or a medium")
         c.add_argument("--words", type=int, help="the length wanted (default: typical for the mode)")
         c.add_argument("--strategy", help="a name from `compose modes` (default: the writer_strategy setting)")
+        c.add_argument("--model", help="a strata-models key from `compose modes` (default: the write role's model)")
         c.add_argument("--json", action="store_true", help="the whole answer, examples included, as JSON")
         c.set_defaults(fn=cmd_writing_compose)
 

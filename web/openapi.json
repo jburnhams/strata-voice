@@ -16,7 +16,7 @@
     "type": "object"
    },
    "ComposeIn": {
-    "description": "What to write. `task` \"tweak\": `text` is the finished text, `prompt` an optional note on what to change (\"shorter\").\n`task` \"create\": `prompt` is what to write, `source` the material to use (facts, notes, anything pasted) and\n`answering` the message being answered, if any. `medium` is one of `corpus.MEDIUMS` or `auto`; `words` the length\nwanted (blank: the typical length of the person's pieces like it); `strategy` a name from writing/strategies.py\n(blank: the `writer_strategy` setting).",
+    "description": "What to write. `task` \"tweak\": `text` is the finished text, `prompt` an optional note on what to change (\"shorter\").\n`task` \"create\": `prompt` is what to write, `source` the material to use (facts, notes, anything pasted) and\n`answering` the message being answered, if any. `medium` is one of `corpus.MEDIUMS` or `auto`; `words` the length\nwanted (blank: the typical length of the person's pieces like it); `strategy` a name from writing/strategies.py\n(blank: the `writer_strategy` setting); `model` a strata-models key from `info().models` that writes it (blank:\nthe strategy's, else the `write` role's default).",
     "properties": {
      "answering": {
       "default": "",
@@ -27,6 +27,17 @@
       "default": "auto",
       "title": "Medium",
       "type": "string"
+     },
+     "model": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Model"
      },
      "prompt": {
       "default": "",
@@ -1907,11 +1918,18 @@
     "type": "object"
    },
    "WriterInfo": {
-    "description": "What the Write screen needs: the strategies and the default, the modes with their counts.",
+    "description": "What the Write screen needs: the strategies and the default, the modes with their counts, and the models that\ncan write (none when strata-models cannot be reached: the screen then offers only the default).",
     "properties": {
      "default": {
       "title": "Default",
       "type": "string"
+     },
+     "models": {
+      "items": {
+       "$ref": "#/components/schemas/WriterModel"
+      },
+      "title": "Models",
+      "type": "array"
      },
      "modes": {
       "items": {
@@ -1931,9 +1949,44 @@
     "required": [
      "strategies",
      "default",
-     "modes"
+     "modes",
+     "models"
     ],
     "title": "WriterInfo",
+    "type": "object"
+   },
+   "WriterModel": {
+    "description": "A model that can write (a strata-models key, for `ComposeIn.model`), with where it runs and whether the text\nleaves this machine; `default` marks the one the `write` role uses when none is asked for.",
+    "properties": {
+     "default": {
+      "title": "Default",
+      "type": "boolean"
+     },
+     "key": {
+      "title": "Key",
+      "type": "string"
+     },
+     "kind": {
+      "title": "Kind",
+      "type": "string"
+     },
+     "leaves": {
+      "title": "Leaves",
+      "type": "boolean"
+     },
+     "name": {
+      "title": "Name",
+      "type": "string"
+     }
+    },
+    "required": [
+     "key",
+     "name",
+     "kind",
+     "leaves",
+     "default"
+    ],
+    "title": "WriterModel",
     "type": "object"
    },
    "WritingOut": {

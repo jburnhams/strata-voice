@@ -92,12 +92,12 @@ def _hash(text: str) -> str:
     return hashlib.sha256(text.encode()).hexdigest()
 
 
-def _vectors(texts: Sequence[str]) -> tuple[list[list[float]], str]:
-    """Embeddings of `texts`, in order, and the model that made them (strata-python's `embed_text` batches them, pins
+def _vectors(texts: Sequence[str], priority: sm.Priority = "normal") -> tuple[list[list[float]], str]:
+    """Embeddings of `texts`, in order, and the model that made them (`priority` "high" when a person is waiting; strata-python's `embed_text` batches them, pins
     every batch to one model and checks one vector came back for each text)."""
     what = "the replies could not be embedded"
     try:
-        got = sm.embed_text(texts, pilot.APP, batch=pilot.EMBED_BATCH, timeout=pilot.WAIT_SECONDS)
+        got = sm.embed_text(texts, pilot.APP, priority, batch=pilot.EMBED_BATCH, timeout=pilot.WAIT_SECONDS)
     except sm.Unavailable as e:
         raise sm.Unavailable(f"strata-models is not running, so {what}: start it and try again. ({e})") from None
     except TimeoutError:

@@ -1,6 +1,6 @@
 import { expectOneFilledButton } from 'strata-react/testing'
 import { describe, expect, it } from 'vitest'
-import { writerEmpty, writerError, writerRefuses } from '../../src/mocks/handlers'
+import { writerEmpty, writerError, writerNoDefault, writerRefuses, writerWithoutModels } from '../../src/mocks/handlers'
 import { openApp, screen, waitFor, within } from '../utils/render'
 import { server } from '../utils/server'
 
@@ -71,6 +71,35 @@ describe('Write', () => {
     await user.click(await screen.findByRole('button', { name: 'Rewrite it' }))
     expect(await screen.findByText('Paste the text to rewrite.')).toBeInTheDocument()
     expect(screen.queryByRole('region', { name: 'Result' })).toBeNull()
+  })
+
+  it('writes with the model chosen and says when the text goes to a provider', async () => {
+    const { user } = openApp('/write')
+    const model = await screen.findByRole('combobox', { name: 'Model' })
+    expect(model).toHaveValue('')
+    expect(screen.getByRole('option', { name: 'Default (Claude Sonnet 5.5)' })).toBeInTheDocument()
+    await user.selectOptions(model, 'claude-opus-5-5-api')
+    expect(model).toHaveAccessibleDescription('Your text goes to this model’s provider.')
+    await user.selectOptions(model, 'qwen3-32b')
+    expect(model).toHaveAccessibleDescription('Which model writes it.')
+    await user.type(screen.getByRole('textbox', { name: 'Your text' }), 'Is Saturday still on?')
+    await user.click(screen.getByRole('button', { name: 'Rewrite it' }))
+    const result = await screen.findByRole('region', { name: 'Result' })
+    await user.click(within(result).getByRole('button', { name: /What it learnt from/ }))
+    expect(within(result).getByText(/qwen3-32b/)).toBeInTheDocument()
+  })
+
+  it('names no default model when the server marks none', async () => {
+    server.use(writerNoDefault)
+    openApp('/write')
+    expect(await screen.findByRole('option', { name: 'Default' })).toBeInTheDocument()
+  })
+
+  it('offers no model choice when the server lists none, and ignores one it does not know', async () => {
+    server.use(writerWithoutModels)
+    openApp('/write?model=gpt')
+    await screen.findByRole('combobox', { name: 'Method' })
+    expect(screen.queryByRole('combobox', { name: 'Model' })).toBeNull()
   })
 
   it('ignores a mode or method in the address that the server does not offer', async () => {

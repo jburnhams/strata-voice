@@ -52,6 +52,9 @@ class _Args(BaseModel):
         json_schema_extra=_enum(strategies.NAMES),
         description="How the model is asked; omit for the server's default (the best so far).",
     )
+    model: str | None = Field(
+        None, description="Which model writes it, a key from list_writing_modes; omit for the default model."
+    )
 
 
 class TweakArgs(_Args):
@@ -90,6 +93,11 @@ def add_mcp(
             info = compose.info(s)
         lines = [f"{m.medium}: {m.label}, {m.indexed} of {m.pieces} pieces indexed" for m in info.modes]
         lines += [
+            f"model {m.key}: {m.name} ({m.kind}, {'leaves this machine' if m.leaves else 'stays here'})"
+            f"{', default' if m.default else ''}"
+            for m in info.models
+        ]
+        lines += [
             f"method {st.name} ({st.arm}{', default' if st.name == info.default else ''}): {st.description}"
             for st in info.strategies
         ]
@@ -119,6 +127,7 @@ def add_mcp(
                 medium=a.mode,
                 words=a.words,
                 strategy=a.method,
+                model=a.model,
             )
         )
 

@@ -258,6 +258,36 @@ def test_a_tweak_found_by_what_it_answered_is_not_shown_its_own_text_either(
     assert archive["chat"].id not in [e.id for e in got.examples]
 
 
+def test_a_request_asks_for_high_priority_and_for_the_model_chosen(
+    db_session: Session, archive: dict[str, Writing], writing_source: Source, served: FakeModels
+) -> None:
+    served.choices["write"] = [
+        {"key": "small", "name": "Small"},
+        {"key": "big", "name": "Big", "kind": "api", "leaves": True},
+    ]
+    served.models["write"] = "small"
+    compose.index(db_session)
+    assert {j["priority"] for j in served.jobs if j["role"] == "text-embed"} == {"normal"}  # the bulk index can wait
+    before = len(served.jobs)
+    compose.compose(
+        db_session,
+        writing_source.engine,
+        compose.ComposeIn(
+            task="tweak", text="football?", answering="Football on Saturday?", medium="chat-direct", model="big"
+        ),
+    )
+    asked = served.jobs[before:]
+    assert {j["priority"] for j in asked} == {"high"}  # a person is waiting: not a batch, not behind the queue
+    assert [j["model"] for j in asked if j["role"] == "write"] == ["big"]
+    info = compose.info(db_session)
+    assert [(m.key, m.default, m.leaves, m.kind) for m in info.models] == [
+        ("small", True, False, "local"),
+        ("big", False, True, "api"),
+    ]
+    served.down = True
+    assert compose.info(db_session).models == []  # strata-models is down: the default model will write
+
+
 def test_auto_asks_the_nearest_pieces_which_medium_this_is(
     db_session: Session, archive: dict[str, Writing], writing_source: Source, served: FakeModels
 ) -> None:
