@@ -904,6 +904,7 @@ export interface components {
          * Mode
          * @description A mode the writer offers: a corpus medium with how many of its pieces the writer may read (usable and in the
          *     strategy's splits), and how many of those are indexed (have a vector), so the screen can say which are ready.
+         *     `pooled` marks a mode made of other media's pieces (web): its counts are already in theirs, not more writing.
          */
         Mode: {
             /** Indexed */
@@ -914,6 +915,11 @@ export interface components {
             medium: string;
             /** Pieces */
             pieces: number;
+            /**
+             * Pooled
+             * @default false
+             */
+            pooled: boolean;
         };
         /** Page[PromptOut] */
         Page_PromptOut_: {

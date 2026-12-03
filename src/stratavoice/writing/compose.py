@@ -47,6 +47,7 @@ import collections
 import hashlib
 import json
 import random
+import re
 import statistics
 from collections.abc import Callable, Sequence
 from typing import Any, Literal, cast
@@ -69,6 +70,7 @@ Task = Literal["tweak", "create"]
 Tone = Literal["", "formal", "semi-informal", "casual"]
 WEB = "web"
 MAX_FACTS = 100
+BULLET = re.compile(r"^\s*(?:[-*•]\s+|•)")
 VOTE = 25  # pieces whose media vote when the mode is `auto`
 EXCERPT = 600  # characters of each example shown back to the person
 MAX_TEXT = 20_000  # characters the text, source or message may be: longer is a mistake, not a task
@@ -175,7 +177,8 @@ class ComposeIn(ApiModel):
     @property
     def points(self) -> list[str]:
         """The facts given, each on its own, without list marks or blanks."""
-        return [p for p in (f.strip().lstrip("-*•").strip() for f in self.facts) if p]
+        # only a list mark (a dash, star or bullet and a space) goes: "-5 degrees overnight" keeps its sign
+        return [p for p in (BULLET.sub("", f).strip() for f in self.facts) if p and p not in "-*•"]
 
     def validate_request(self) -> None:
         """A request that cannot be answered is a 400 with the sentence, before any model is asked."""
@@ -208,12 +211,14 @@ class ComposeIn(ApiModel):
 
 class Mode(ApiModel):
     """A mode the writer offers: a corpus medium with how many of its pieces the writer may read (usable and in the
-    strategy's splits), and how many of those are indexed (have a vector), so the screen can say which are ready."""
+    strategy's splits), and how many of those are indexed (have a vector), so the screen can say which are ready.
+    `pooled` marks a mode made of other media's pieces (web): its counts are already in theirs, not more writing."""
 
     medium: str
     label: str
     pieces: int
     indexed: int
+    pooled: bool = False
 
 
 class WriterModel(ApiModel):
@@ -349,7 +354,7 @@ def info(db: Session) -> WriterInfo:
         strategies=list(strategies.STRATEGIES),
         default=default,
         modes=[
-            Mode(medium=m, label=label, pieces=pieces.get(m, 0), indexed=indexed.get(m, 0))
+            Mode(medium=m, label=label, pieces=pieces.get(m, 0), indexed=indexed.get(m, 0), pooled=m in POOLS)
             for m, (label, _) in MODES.items()
         ],
     )
@@ -607,7 +612,7 @@ def _given(req: ComposeIn) -> str:
 
 def parse_added(answer: str, text: str) -> list[Added] | None:
     """The additions in the checker's answer that really are in `text` (compared without spacing), or None when the
-    answer is not the JSON asked for."""
+    answer is not the JSON asked for, or holds an entry without its text."""
     start, end = answer.find("{"), answer.rfind("}")
     try:
         got: object = json.loads(answer[start : end + 1]) if start >= 0 else None
@@ -619,11 +624,11 @@ def parse_added(answer: str, text: str) -> list[Added] | None:
     flat = " ".join(text.split())
     out: list[Added] = []
     for item in cast("list[object]", items):
-        if not isinstance(item, dict):
-            continue
-        entry = cast("dict[str, object]", item)
-        part, why = entry.get("text"), entry.get("why")
-        if isinstance(part, str) and part.strip() and " ".join(part.split()) in flat:
+        part = cast("dict[str, object]", item).get("text") if isinstance(item, dict) else None
+        if not isinstance(part, str):
+            return None  # an entry that cannot be read is not evidence that nothing was added
+        why = cast("dict[str, object]", item).get("why")
+        if part.strip() and " ".join(part.split()) in flat:  # a part not in the text is the checker misquoting
             out.append(Added(text=part.strip(), why=why.strip() if isinstance(why, str) else ""))
     return out
 
@@ -640,8 +645,9 @@ def _check(req: ComposeIn, text: str, model: str | None) -> tuple[list[Added] | 
     return parse_added(pilot._text(result), text), _cost(result)
 
 
-def _revise(text: str, added: Sequence[Added], model: str | None) -> tuple[str, float]:
-    """`text` with the additions taken out, by one more call; the text as it was if the answer is empty."""
+def _revise(text: str, added: Sequence[Added], model: str | None) -> tuple[str | None, float]:
+    """`text` with the additions taken out, by one more call; None when the answer is empty or unchanged, so the
+    result does not say they were taken out when they were not."""
     listed = "\n".join(f"- {a.text}" for a in added)
     params: dict[str, Any] = {
         "prompt": f"<text>\n{text}\n</text>\n\nThe parts to take out:\n{listed}",
@@ -649,7 +655,8 @@ def _revise(text: str, added: Sequence[Added], model: str | None) -> tuple[str, 
         "max_tokens": pilot.MAX_TOKENS,
     }
     result, _ = pilot._call(pilot.WRITE, params, "the additions were not taken out", model=model, priority="high")
-    return pilot._text(result) or text, _cost(result)
+    revised = pilot._text(result)
+    return (revised if revised and revised != text.strip() else None), _cost(result)
 
 
 def _cost(result: sm.Json) -> float:
@@ -705,9 +712,10 @@ def compose(db: Session, src: Engine, req: ComposeIn) -> Composed:
             added, more = _check(req, text, model)
             spent += more
             if added and req.strict:
-                text, more = _revise(text, added, model)
+                cleaned, more = _revise(text, added, model)
                 spent += more
-                revised = True
+                if cleaned is not None:
+                    text, revised = cleaned, True
     except (sm.Unavailable, sm.JobFailed, pilot.PilotFailed, TimeoutError):
         pass
     return Composed(

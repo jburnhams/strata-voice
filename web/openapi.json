@@ -620,7 +620,7 @@
     "type": "object"
    },
    "Mode": {
-    "description": "A mode the writer offers: a corpus medium with how many of its pieces the writer may read (usable and in the\nstrategy's splits), and how many of those are indexed (have a vector), so the screen can say which are ready.",
+    "description": "A mode the writer offers: a corpus medium with how many of its pieces the writer may read (usable and in the\nstrategy's splits), and how many of those are indexed (have a vector), so the screen can say which are ready.\n`pooled` marks a mode made of other media's pieces (web): its counts are already in theirs, not more writing.",
     "properties": {
      "indexed": {
       "title": "Indexed",
@@ -637,13 +637,19 @@
      "pieces": {
       "title": "Pieces",
       "type": "integer"
+     },
+     "pooled": {
+      "default": false,
+      "title": "Pooled",
+      "type": "boolean"
      }
     },
     "required": [
      "medium",
      "label",
      "pieces",
-     "indexed"
+     "indexed",
+     "pooled"
     ],
     "title": "Mode",
     "type": "object"

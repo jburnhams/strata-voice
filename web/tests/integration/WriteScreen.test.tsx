@@ -10,7 +10,7 @@ import { server } from '../utils/server'
 describe('Write', () => {
   it('says how much of the writing is indexed, and offers every mode with how much it holds', async () => {
     openApp('/write')
-    expect(await screen.findByText(/^155\.1k\spieces of your writing indexed across 8\smodes\.$/)).toBeInTheDocument()
+    expect(await screen.findByText(/^152\.4k\spieces of your writing indexed across 7\smodes\.$/)).toBeInTheDocument()
     const mode = screen.getByRole('combobox', { name: 'Mode' })
     expect(within(mode).getByRole('option', { name: 'Let my writing decide' })).toBeInTheDocument()
     expect(within(mode).getByRole('option', { name: /^Work email/ })).toBeEnabled()

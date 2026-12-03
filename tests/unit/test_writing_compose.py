@@ -370,7 +370,7 @@ def test_a_brief_of_facts_audience_purpose_and_tone_is_what_is_written_and_searc
         writing_source.engine,
         compose.ComposeIn(
             task="create",
-            facts=["- Football on Saturday at 10", "", "* Bring the cones"],
+            facts=["- Football on Saturday at 10", "", "* Bring the cones", "-5 degrees overnight", "•Gloves", "-"],
             audience="the under-tens' parents",
             purpose="get them to turn up on time",
             tone="semi-informal",
@@ -379,7 +379,8 @@ def test_a_brief_of_facts_audience_purpose_and_tone_is_what_is_written_and_searc
         ),
     )
     (ask,) = prompts(served)
-    assert "- Football on Saturday at 10\n- Bring the cones" in ask  # list marks and blanks tidied
+    # list marks and blanks tidied; a minus sign is not a list mark
+    assert "- Football on Saturday at 10\n- Bring the cones\n- -5 degrees overnight\n- Gloves\n\n" in ask
     assert compose.FACTS_RULE in ask
     assert "Who will read it:\n\nthe under-tens' parents" in ask
     assert "What it is for:\n\nget them to turn up on time" in ask
@@ -415,7 +416,8 @@ def test_the_web_mode_learns_from_longer_pieces_written_to_be_read(
     row(db_session, "chat-direct", LONG + " chat")  # long, but a chat: not a page's voice
     compose.index(db_session)
     web = next(m for m in compose.info(db_session).modes if m.medium == compose.WEB)
-    assert (web.label, web.pieces, web.indexed) == ("Web page", 2, 2)
+    assert (web.label, web.pieces, web.indexed, web.pooled) == ("Web page", 2, 2, True)  # already in their media
+    assert not any(m.pooled for m in compose.info(db_session).modes if m.medium != compose.WEB)
     got = compose.compose(
         db_session, writing_source.engine, compose.ComposeIn(task="create", prompt="My hills page", medium="web")
     )
@@ -426,8 +428,11 @@ def test_the_web_mode_learns_from_longer_pieces_written_to_be_read(
 
 def test_parse_added_keeps_only_what_is_in_the_text() -> None:
     text = "Pitch at 10.  It will be a great day out."
-    answer = 'Here: {"added": [{"text": "It will be a great day out.", "why": "a feeling"}, {"text": "not there"}, 3]}'
+    answer = 'Here: {"added": [{"text": "It will be a great day out.", "why": "a feeling"}, {"text": "not there"}]}'
     assert compose.parse_added(answer, text) == [compose.Added(text="It will be a great day out.", why="a feeling")]
+    # an entry without its text is not an all-clear
+    assert compose.parse_added('{"added": ["It will be a great day out."]}', text) is None
+    assert compose.parse_added('{"added": [{"why": "a feeling"}]}', text) is None
     assert compose.parse_added('{"added": []}', text) == []
     assert compose.parse_added("nothing added", text) is None
     assert compose.parse_added('{"added": "none"}', text) is None
@@ -455,9 +460,18 @@ def test_what_the_text_adds_is_listed_and_with_strict_taken_out(
     strict = compose.compose(db_session, writing_source.engine, req.model_copy(update={"strict": True}))
     assert (strict.text, strict.revised) == ("Pitch at 10.", True)
     assert strict.cost_usd == pytest.approx(0.007)
+    revise_answer = served.results["write"]
     revise = served.jobs[-1]["params"]
     assert revise["system"] == compose.REVISE_SYSTEM
     assert "- It will be great." in revise["prompt"]
+    # a revision that comes back empty or unchanged does not claim the parts were taken out
+    for same in ("", "Pitch at 10. It will be great."):
+        served.results["write"] = lambda p, same=same: (
+            {"text": same} if p["system"] == compose.REVISE_SYSTEM else revise_answer(p)
+        )
+        kept = compose.compose(db_session, writing_source.engine, req.model_copy(update={"strict": True}))
+        assert (kept.text, kept.revised, len(kept.added)) == ("Pitch at 10. It will be great.", False, 1)
+    served.results["write"] = revise_answer
     # a check that cannot be read leaves the text as written, unchecked; and no check when not asked
     found = "I could not tell"
     unread = compose.compose(db_session, writing_source.engine, req.model_copy(update={"strict": True}))

@@ -46,8 +46,10 @@ type Tone = (typeof tones)[number]['value']
 
 /** The page's finding: how much of the person's writing the writer can read, or what to run first. */
 export function describeWriter(info: WriterInfo): string {
-  const indexed = info.modes.reduce((n, m) => n + m.indexed, 0)
-  const ready = info.modes.filter(m => m.indexed > 0).length
+  // A pooled mode (web) is made of other modes' pieces: counting it would count them twice.
+  const own = info.modes.filter(m => !m.pooled)
+  const indexed = own.reduce((n, m) => n + m.indexed, 0)
+  const ready = own.filter(m => m.indexed > 0).length
   if (indexed === 0) return 'Nothing is indexed yet: run strata-voice writing compose index, so the writer can read your writing.'
   return `${format.count(indexed, 'piece', 'pieces', { compact: true })} of your writing indexed across ${format.count(ready, 'mode')}.`
 }

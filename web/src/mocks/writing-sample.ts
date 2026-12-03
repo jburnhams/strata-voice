@@ -350,7 +350,13 @@ export const writerInfo: WriterInfo = {
     { key: 'claude-opus-5-5-api', name: 'Claude Opus 5.5', kind: 'api', leaves: true, default: false },
     { key: 'qwen3-32b', name: 'Qwen3 32B (local)', kind: 'local', leaves: false, default: false },
   ],
-  modes: MODES.map(([medium, label, pieces]) => ({ medium, label, pieces, indexed: medium === 'review' ? 0 : pieces })),
+  modes: MODES.map(([medium, label, pieces]) => ({
+    medium,
+    label,
+    pieces,
+    indexed: medium === 'review' ? 0 : pieces,
+    pooled: medium === 'web',
+  })),
 }
 
 /** Nothing indexed yet. */
