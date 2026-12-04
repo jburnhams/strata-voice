@@ -6,8 +6,8 @@ Newest first, grouped by day. One entry per change, in the same commit or PR as 
 
 **strata-voice: the writer's check flags any number it was not given, and `added` says what strict took out (branch `claude/project-thread-x0rh6e`)**
 Rewriting strata-stills' page from facts with `strict` on still invented figures and claims: the model check alone missed some, and its `added` list, after a strict revision, named sentences the text no longer contained. Jonathan, after the first pass: strict must not strip the understated wording that is his, so the fix removes only what is flagged.
-- `src/stratavoice/writing/compose.py`: **new** `unsupported_numbers` (a deterministic check: each sentence with a number not in the given material is an addition; commas ignored); `compose` runs it on every checked text, merges it with the model's list, and keeps `checked` true only when the model's check answered. `Composed.added` documents that after a strict revision it lists the parts taken out.
-- `tests/unit/test_writing_compose.py`: the number check (a figure written without its comma agrees; a new figure is flagged).
+- `src/stratavoice/writing/compose.py`: **new** `unsupported_numbers` (a deterministic check: each figure written as digits that is not in the given material is an addition, as the figure itself so a strict revision takes out only it; commas and a minus sign count; figures in words are not checked); `compose` runs it on every checked text, merges it with the model's list, and keeps `checked` true only when the model's check answered, and a failed revision keeps the findings the check had. `Composed.added` documents that after a strict revision it lists the parts taken out.
+- `tests/unit/test_writing_compose.py`: the number check (a figure written without its comma agrees; a sign is part of a figure; a new figure is flagged).
 - Not yet done: the model check still misses added claims without figures, and a `tweak` on his own paragraphs has not been run as a regression set.
 
 ## 2026-12-03

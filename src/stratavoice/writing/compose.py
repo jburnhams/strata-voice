@@ -637,28 +637,32 @@ def parse_added(answer: str, text: str) -> list[Added] | None:
     return out
 
 
-NUMBER = re.compile(r"\d[\d,]*(?:\.\d+)?")
-SENTENCE_END = re.compile(r"(?<=[.!?])\s+|\n+")
+# A figure as written: an optional minus (a given -5 and a written 5 differ), digits with thousands commas, a decimal
+# part. Not inside a word ("held-out" has no figure) and not a run of digits and commas ("2,8" is not one figure).
+NUMBER = re.compile(r"(?<![\w.])-?\d+(?:,\d{3})*(?:\.\d+)?")
 
 
 def _numbers(s: str) -> set[str]:
-    """The numbers in `s`, commas dropped, so "2,829" and "2829" agree. The model's numbers are checked as text: a
-    checker model can skip a number it has been given a second time, and a number is cheap to compare exactly."""
+    """The figures in `s`, commas dropped, so "2,829" and "2829" agree."""
     return {n.replace(",", "") for n in NUMBER.findall(s)}
 
 
 def unsupported_numbers(text: str, given: str) -> list[Added]:
-    """Each sentence of `text` with a number that is not in `given`, as an addition. Deterministic on purpose: the
-    model check (`_check`) can miss a number it was not told to look for, and an invented figure is the worst kind of
-    addition on a page. A sentence that combines given numbers into a new one (7.64 to 6.02) is not caught here."""
+    """Each figure in `text` that is not in `given`, as an addition whose text is the figure as written, so a strict
+    revision takes out only that figure and mends the words around it. Deterministic on purpose: the model check can
+    miss a figure it was not told to look for, and an invented figure is the worst kind of addition on a page. Figures
+    written in words are not checked, and a sentence that combines given figures into a new one (7.64 to 6.02) is not
+    caught here."""
     have = _numbers(given)
     out: list[Added] = []
-    for sentence in SENTENCE_END.split(text):
-        missing = _numbers(sentence) - have
-        if sentence.strip() and missing:
-            out.append(
-                Added(text=sentence.strip(), why="a number not in the given material: " + ", ".join(sorted(missing)))
-            )
+    seen: set[str] = set()
+    for m in NUMBER.finditer(text):
+        raw = m.group(0)
+        value = raw.replace(",", "")
+        if value in have or raw in seen:
+            continue
+        seen.add(raw)
+        out.append(Added(text=raw, why=f"a number not in the given material: {value}"))
     return out
 
 
@@ -746,8 +750,7 @@ def compose(db: Session, src: Engine, req: ComposeIn) -> Composed:
             spent += more
             if model_added is not None:
                 checked = True
-                seen = {a.text for a in model_added}
-                added = model_added + [n for n in numbers if n.text not in seen]
+                added = model_added + numbers
             else:
                 added = numbers
             if added and req.strict:
@@ -756,7 +759,8 @@ def compose(db: Session, src: Engine, req: ComposeIn) -> Composed:
                 if cleaned is not None:
                     text, revised = cleaned, True
         except (sm.Unavailable, sm.JobFailed, pilot.PilotFailed, TimeoutError):
-            added = numbers
+            if not checked:  # a failed revision keeps the findings the check had
+                added = numbers
     return Composed(
         text=text,
         task=req.task,
