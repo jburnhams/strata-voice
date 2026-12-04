@@ -685,3 +685,17 @@ def test_the_writer_is_also_an_mcp_server(client: TestClient, writing_source: So
     assert "- pitch at 10" in prompts(served)[-1]
     assert compose.TONES["semi-informal"] in prompts(served)[-1]
     assert call("write_text", facts=["x"], tone="rude")["isError"] is True
+
+
+def test_unsupported_numbers_flags_each_figure_not_given_as_written() -> None:
+    # The facts say 2,829 and 6.02; "2829" in the text is the same figure written without the comma.
+    given = "Lowered it to 6.02 on 2,829 held-out photographs at 128 px, from -5 to 5."
+    text = "It fell to 6.02 on 2829 photographs. The error was 7.64 before, not -5. Also 96%. Held-out ninety-six."
+    assert compose.unsupported_numbers(text, given) == [
+        compose.Added(text="7.64", why="a number not in the given material: 7.64"),
+        compose.Added(text="96", why="a number not in the given material: 96"),
+    ]
+    assert compose.unsupported_numbers("Sign: 5 and -7.", given) == [
+        compose.Added(text="-7", why="a number not in the given material: -7")
+    ]
+    assert compose.unsupported_numbers("", given) == []

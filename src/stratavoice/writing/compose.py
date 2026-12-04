@@ -286,6 +286,8 @@ class Composed(ApiModel):
     negatives: int
     layout: str
     checked: bool = False
+    # What the text says it was not given: after a strict revision these are the parts that were taken out, which
+    # the revised text no longer contains (`revised` says whether it was changed).
     added: list[Added] = Field(default_factory=list[Added])
     revised: bool = False
 
@@ -635,6 +637,35 @@ def parse_added(answer: str, text: str) -> list[Added] | None:
     return out
 
 
+# A figure as written: an optional minus (a given -5 and a written 5 differ), digits with thousands commas, a decimal
+# part. Not inside a word ("held-out" has no figure) and not a run of digits and commas ("2,8" is not one figure).
+NUMBER = re.compile(r"(?<![\w.])-?\d+(?:,\d{3})*(?:\.\d+)?")
+
+
+def _numbers(s: str) -> set[str]:
+    """The figures in `s`, commas dropped, so "2,829" and "2829" agree."""
+    return {n.replace(",", "") for n in NUMBER.findall(s)}
+
+
+def unsupported_numbers(text: str, given: str) -> list[Added]:
+    """Each figure in `text` that is not in `given`, as an addition whose text is the figure as written, so a strict
+    revision takes out only that figure and mends the words around it. Deterministic on purpose: the model check can
+    miss a figure it was not told to look for, and an invented figure is the worst kind of addition on a page. Figures
+    written in words are not checked, and a sentence that combines given figures into a new one (7.64 to 6.02) is not
+    caught here."""
+    have = _numbers(given)
+    out: list[Added] = []
+    seen: set[str] = set()
+    for m in NUMBER.finditer(text):
+        raw = m.group(0)
+        value = raw.replace(",", "")
+        if value in have or raw in seen:
+            continue
+        seen.add(raw)
+        out.append(Added(text=raw, why=f"a number not in the given material: {value}"))
+    return out
+
+
 def _check(req: ComposeIn, text: str, model: str | None) -> tuple[list[Added] | None, float]:
     """What the text says that it was not given, by one more call to the `write` role (None when the answer could
     not be read), and what the call cost."""
@@ -707,20 +738,31 @@ def compose(db: Session, src: Engine, req: ComposeIn) -> Composed:
         raise pilot.PilotFailed("The writer answered with nothing. Try again.")
     cost = result.get("cost_usd")
     spent = _cost(result)
-    added: list[Added] | None = None
+    added: list[Added] = []
+    checked = False
     revised = False
-    # The text is written: a check or revision that fails leaves it as it is (unchecked) rather than losing it.
-    try:
-        if req.check:
-            added, more = _check(req, text, model)
+    # The text is written: a check or revision that fails leaves it as it is (unchecked) rather than losing it. The
+    # number check is not a model call, so it runs whenever the text is checked at all.
+    if req.check:
+        numbers = unsupported_numbers(text, _given(req))
+        try:
+            model_added, more = _check(req, text, model)
             spent += more
+            if model_added is not None:
+                checked = True
+                # a figure the model already quoted is one finding, not two (WriteScreen keys rows by text)
+                quoted = {a.text for a in model_added}
+                added = model_added + [n for n in numbers if n.text not in quoted]
+            else:
+                added = numbers
             if added and req.strict:
                 cleaned, more = _revise(text, added, model)
                 spent += more
                 if cleaned is not None:
                     text, revised = cleaned, True
-    except (sm.Unavailable, sm.JobFailed, pilot.PilotFailed, TimeoutError):
-        pass
+        except (sm.Unavailable, sm.JobFailed, pilot.PilotFailed, TimeoutError):
+            if not checked:  # a failed revision keeps the findings the check had
+                added = numbers
     return Composed(
         text=text,
         task=req.task,
@@ -747,8 +789,8 @@ def compose(db: Session, src: Engine, req: ComposeIn) -> Composed:
         rules=rules,
         negatives=len(told),
         layout=spacing,
-        checked=added is not None,
-        added=added or [],
+        checked=checked,
+        added=added,
         revised=revised,
     )
 
