@@ -750,7 +750,9 @@ def compose(db: Session, src: Engine, req: ComposeIn) -> Composed:
             spent += more
             if model_added is not None:
                 checked = True
-                added = model_added + numbers
+                # a figure the model already quoted is one finding, not two (WriteScreen keys rows by text)
+                quoted = {a.text for a in model_added}
+                added = model_added + [n for n in numbers if n.text not in quoted]
             else:
                 added = numbers
             if added and req.strict:
