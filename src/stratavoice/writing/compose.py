@@ -286,6 +286,8 @@ class Composed(ApiModel):
     negatives: int
     layout: str
     checked: bool = False
+    # What the text says it was not given: after a strict revision these are the parts that were taken out, which
+    # the revised text no longer contains (`revised` says whether it was changed).
     added: list[Added] = Field(default_factory=list[Added])
     revised: bool = False
 
@@ -635,6 +637,31 @@ def parse_added(answer: str, text: str) -> list[Added] | None:
     return out
 
 
+NUMBER = re.compile(r"\d[\d,]*(?:\.\d+)?")
+SENTENCE_END = re.compile(r"(?<=[.!?])\s+|\n+")
+
+
+def _numbers(s: str) -> set[str]:
+    """The numbers in `s`, commas dropped, so "2,829" and "2829" agree. The model's numbers are checked as text: a
+    checker model can skip a number it has been given a second time, and a number is cheap to compare exactly."""
+    return {n.replace(",", "") for n in NUMBER.findall(s)}
+
+
+def unsupported_numbers(text: str, given: str) -> list[Added]:
+    """Each sentence of `text` with a number that is not in `given`, as an addition. Deterministic on purpose: the
+    model check (`_check`) can miss a number it was not told to look for, and an invented figure is the worst kind of
+    addition on a page. A sentence that combines given numbers into a new one (7.64 to 6.02) is not caught here."""
+    have = _numbers(given)
+    out: list[Added] = []
+    for sentence in SENTENCE_END.split(text):
+        missing = _numbers(sentence) - have
+        if sentence.strip() and missing:
+            out.append(
+                Added(text=sentence.strip(), why="a number not in the given material: " + ", ".join(sorted(missing)))
+            )
+    return out
+
+
 def _check(req: ComposeIn, text: str, model: str | None) -> tuple[list[Added] | None, float]:
     """What the text says that it was not given, by one more call to the `write` role (None when the answer could
     not be read), and what the call cost."""
@@ -707,20 +734,29 @@ def compose(db: Session, src: Engine, req: ComposeIn) -> Composed:
         raise pilot.PilotFailed("The writer answered with nothing. Try again.")
     cost = result.get("cost_usd")
     spent = _cost(result)
-    added: list[Added] | None = None
+    added: list[Added] = []
+    checked = False
     revised = False
-    # The text is written: a check or revision that fails leaves it as it is (unchecked) rather than losing it.
-    try:
-        if req.check:
-            added, more = _check(req, text, model)
+    # The text is written: a check or revision that fails leaves it as it is (unchecked) rather than losing it. The
+    # number check is not a model call, so it runs whenever the text is checked at all.
+    if req.check:
+        numbers = unsupported_numbers(text, _given(req))
+        try:
+            model_added, more = _check(req, text, model)
             spent += more
+            if model_added is not None:
+                checked = True
+                seen = {a.text for a in model_added}
+                added = model_added + [n for n in numbers if n.text not in seen]
+            else:
+                added = numbers
             if added and req.strict:
                 cleaned, more = _revise(text, added, model)
                 spent += more
                 if cleaned is not None:
                     text, revised = cleaned, True
-    except (sm.Unavailable, sm.JobFailed, pilot.PilotFailed, TimeoutError):
-        pass
+        except (sm.Unavailable, sm.JobFailed, pilot.PilotFailed, TimeoutError):
+            added = numbers
     return Composed(
         text=text,
         task=req.task,
@@ -747,8 +783,8 @@ def compose(db: Session, src: Engine, req: ComposeIn) -> Composed:
         rules=rules,
         negatives=len(told),
         layout=spacing,
-        checked=added is not None,
-        added=added or [],
+        checked=checked,
+        added=added,
         revised=revised,
     )
 
