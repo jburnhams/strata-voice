@@ -2,6 +2,30 @@
 
 Newest first, grouped by day. One entry per change, in the same commit or PR as the change.
 
+## 2026-12-10
+
+**strata-voice: plan for voice cloning, a teacher and a corpus (branch `plan/voice-cloning-research`)**
+Jonathan shared the research protocol (v0.1) and asked for the plan to follow it. The protocol's stages (reference bank, ground truth, smoke test, 300-case screening, robustness, locked confirmation, student) are now steps 5a to 5g in the implementation plan, with its standing rules and the open decisions for Jonathan.
+
+- `docs/implementation-plan.md`: **new** section "Voice cloning: a teacher and a corpus" before the written voice, with the starting facts (RTX 3060, 12 GB; about 2.4 GB free while other local models run; about 3 minutes of good studio takes so far, below the 5-minute reference bank).
+- `CHANGELOG.md`: this entry.
+
+Jonathan's direction on material: short connected passages with an emotional arc (for example frustration to resignation), not unrelated sentences. `docs/implementation-plan.md` 5-0 now has the shape.
+
+Jonathan's direction: build a small script generator and recording app rather than a static 30-minute script; start with 5 minutes of reference speech and test the cloning models; record the held-out material (5b) only after that shows what is missing. `docs/implementation-plan.md` 5b now says so.
+
+Jonathan's follow-up: ground truth at 20 minutes, and the text settled before recording. **strata-voice: the prompt writer follows the voice cloning protocol (branch `plan/voice-cloning-research`)**
+Jonathan asked for the app's prompts and sources to follow the protocol. The writer's brief now carries two of its rules: no personal details in generated text (an invented person in an everyday setting instead), and the cue is delivery kept apart from the words, never read aloud. The expressive cue also names the situation and who it is said to.
+
+- `src/stratavoice/writer.py`: `SYSTEM` gains the two rules above; the expressive bullet's cue wording changes to match. `MAX_CUE` rises from 120 to 200, the `Prompt.cue` column, so a scenario cue is no longer cut mid-tail. The schema and what is stored are unchanged apart from that cap.
+- `tests/unit/test_writer.py`: **new** `test_the_brief_carries_the_protocol_rules` (the new wording is in `SYSTEM`) and `test_a_scenario_cue_is_kept_whole_up_to_the_column_limit`. The rules are prompt guidance only: `check()` does not enforce them, and deterministic enforcement (a phonetic cue must be null, an expressive one must not be) is a follow-up that changes what the writer keeps, so it is not in this change.
+- Review round on PR #42: the plan's 5-0 now lists the `upload` source and what the protocol rules mean for it; the Azure scripts are a convention reference only; conversation and spontaneous speech get a capture route to choose (uploads through ingest, or a free-talk mode not yet built); the build-order bullet moved from 5b to 5-0 so the generator and the first five minutes come before 5c.
+- `docs/implementation-plan.md`: 5-0 records the app's current sources (`starter`, `generated`) and that a public-domain source is not built yet.
+
+Emotion cues are part of 5-0: each script carries its intended delivery as a record kept apart from the words, translated per engine, with unsupported cues flagged. Step 5-0 adds the text: public-domain books and language-model prose, en-GB, with the locked challenge set written fresh and kept private.
+
+Nothing has been run on the speaker's voice yet.
+
 ## 2026-12-04
 
 **strata-voice: the writer's check flags any number it was not given, and `added` says what strict took out (branch `claude/project-thread-x0rh6e`)**

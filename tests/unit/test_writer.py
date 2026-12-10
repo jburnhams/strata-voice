@@ -155,3 +155,30 @@ def test_each_way_the_writer_can_fail(db_session: Session, models: FakeModels, m
     with pytest.raises(writer.WriterFailed, match="took too long"):
         writer.write(db_session, 5)
     assert _generated(db_session) == []
+
+
+def test_the_brief_carries_the_protocol_rules() -> None:
+    # The writer's rules come from the voice cloning protocol (docs/implementation-plan.md, 5-0): no personal details,
+    # the cue kept apart from the text, and an expressive cue that names the situation and who it is said to. The model
+    # is asked for these; check() does not enforce them, so a test that fails when the wording is lost is the guard.
+    assert "No personal details" in writer.SYSTEM
+    assert "The cue is delivery, kept apart from the words" in writer.SYSTEM
+    assert "never reads it aloud" in writer.SYSTEM
+    assert "who it is said to" in writer.SYSTEM
+
+
+def test_a_scenario_cue_is_kept_whole_up_to_the_column_limit() -> None:
+    # A cue with a situation and an addressee is longer than the old 120-character cap; the stored column holds 200.
+    cue = "a little tired, saying it to a colleague at the end of a long day after a very difficult week at the office, quietly, with the kettle still on in the next room"
+    assert len(cue) > 120  # longer than the old cap, so the test would fail on it
+    kept = writer.check(
+        {"text": "I think that is everything for today.", "kind": "expressive", "style": "tired", "cue": cue}
+    )
+    assert kept is not None
+    assert kept[3] == cue
+    cut = writer.check(
+        {"text": "I think that is everything for today.", "kind": "expressive", "style": "tired", "cue": "x" * 500}
+    )
+    assert cut is not None
+    assert cut[3] is not None
+    assert len(cut[3]) == writer.MAX_CUE
