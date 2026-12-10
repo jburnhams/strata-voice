@@ -35,7 +35,7 @@ MAX_TOKENS = 8000  # about 60 tokens a prompt with its fields, with room to spar
 KINDS = ("phonetic", "prosodic", "expressive")
 MIN_WORDS, MAX_WORDS = 3, 30
 MAX_CHARS = 300
-MAX_CUE = 120
+MAX_CUE = 200  # the Prompt.cue column; a scenario cue names the feeling and the situation, so it is longer than a label
 #: How many of each group's least said units the brief names.
 BRIEF_PHONEMES, BRIEF_SENTENCES, BRIEF_STYLES = 10, 3, 8
 
