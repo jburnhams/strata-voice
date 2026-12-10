@@ -4,7 +4,7 @@ from stratavoice import curriculum
 def test_the_starter_curriculum_is_balanced_and_its_keys_are_stable_and_unique():
     keys = [s.key for s in curriculum.STARTER]
     assert len(keys) == len(set(keys))
-    rest = [s for s in curriculum.STARTER if s.block != curriculum.REFERENCE]
+    rest = [s for s in curriculum.STARTER if s.block != curriculum.REFERENCE and s.kind != curriculum.FREE_TALK]
     assert {s.kind for s in rest} == set(curriculum.KINDS)
     # Stage 1 is first of all; after it the groups come in the order they are asked for: the speaker's own voice first,
     # the held-out set last.
@@ -44,3 +44,16 @@ def test_stage_one_is_about_five_minutes_of_passages_asked_before_anything_else(
     assert len({s.emphasis for s in groups}) == len(groups) == 3
     assert set(curriculum.STANCES) <= set(curriculum.STYLES)
     assert all(len(s.scenario or "") <= 300 for s in seeds)
+
+
+def test_free_talk_cards_come_after_the_scripted_groups_and_ask_for_everyday_talk():
+    keys = [s.key for s in curriculum.STARTER]
+    cards = curriculum.TOPICS
+    assert {s.kind for s in cards} == {curriculum.FREE_TALK}
+    assert keys.index(cards[0].key) > keys.index(curriculum.EXPRESSIVE[-1].key)
+    assert keys.index(cards[-1].key) < keys.index(curriculum.EVALUATION[0].key)
+    assert len(cards) >= 10
+    assert all(s.partition == "train" and s.block is None and s.scenario for s in cards)
+    assert all(s.key.startswith("talk-") for s in cards)  # the retired spont-* keys are not revived
+    assert all(curriculum.style(s) in curriculum.STYLES for s in cards)
+    assert any(s.style and s.cue for s in cards)  # a few ask for a feeling, with its cue

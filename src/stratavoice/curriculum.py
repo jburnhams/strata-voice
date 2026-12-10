@@ -11,8 +11,9 @@ rather than a long script, in four groups, in the order they are asked for:
 The sentences are written for en-GB speech and for this app; none is taken from a published corpus. Each has a stable
 `key`, so seeding is idempotent and a later edit to the wording can be tracked against takes already made.
 
-The spec's fifth group, about 90 s of unscripted talk ("talk about your weekend"), is left out: Jonathan does not want
-free-talk prompts (2026-11-24), so every prompt is read from its text.
+The spec's fifth group, unscripted talk, was left out on 2026-11-24 (Jonathan did not want free-talk prompts). On
+2026-12-10 he chose a studio mode for it, so `TOPICS` are cards answered in his own words, after the scripted
+groups; every other prompt is read from its text.
 
 `STYLES` is the vocabulary a prompt's delivery is counted in (coverage.py) and the prompt writer chooses from: the
 W3C EmotionML "everyday" categories that suit mild, everyday speech, plus neutral, and four stances that are not
@@ -443,7 +444,73 @@ STAGE_ONE: list[Seed] = _stage_one(
 )
 
 
-STARTER: list[Seed] = [*STAGE_ONE, *PHONETIC, *PROSODIC, *EXPRESSIVE, *EVALUATION]
+def _talk(n: int, text: str, scenario: str, cue: str | None = None, style: str | None = None) -> Seed:
+    return Seed(
+        f"talk-{n:02d}",
+        FREE_TALK,
+        text,
+        cue,
+        style=style,
+        category="everyday",
+        scenario=scenario,
+        origin="written for this app, 2026-12-10",
+    )
+
+
+#: Free talk (Jonathan chose a studio mode for it on 2026-12-10): a topic card he answers in his own words, about thirty
+#: to forty-five seconds each, after the scripted first stage. There are no words to match, so the take is judged on
+#: its audio and its transcript is its text (scoring.py, `FREE_TALK`). The cards ask for everyday talk, not for private
+#: details: a place, a method, an opinion, a story with a feeling. Twelve cards are about six to eight minutes.
+TOPICS = [
+    _talk(
+        1, "Describe the room you are sitting in, as if to someone on the phone.", "Telling a friend who cannot see it."
+    ),
+    _talk(
+        2, "Explain how to make a good cup of tea or coffee, step by step.", "Showing someone who has never made one."
+    ),
+    _talk(
+        3, "Tell me about a journey you remember, and what made it easy or hard.", "Chatting with a friend over dinner."
+    ),
+    _talk(4, "Say what you would do with a free day and no plans.", "Answering a friend who asked."),
+    _talk(5, "Describe a meal you really enjoyed and why it was good.", "Telling someone you trust their taste."),
+    _talk(6, "Explain something you know well to someone who is new to it.", "Teaching a patient beginner."),
+    _talk(
+        7,
+        "Give your opinion on whether a short walk is better than a long lie-in.",
+        "A friendly argument with a friend.",
+    ),
+    _talk(8, "Say how the weather has been lately and how it changes your days.", "Small talk with a neighbour."),
+    _talk(
+        9,
+        "Tell a friend about something small that annoyed you recently, and how you got past it.",
+        "Letting off steam, then calming down.",
+        "annoyance, then letting it go",
+        "annoyed",
+    ),
+    _talk(
+        10,
+        "Tell a friend about something that made you laugh, and why it was funny.",
+        "Sharing a story you cannot help smiling at.",
+        "amusement, then warmth",
+        "amused",
+    ),
+    _talk(
+        11,
+        "Talk someone through a worry they have, and help them feel better about it.",
+        "A friend is anxious about something coming up.",
+        "concern, then reassurance",
+        "reassuring",
+    ),
+    _talk(
+        12,
+        "Tell someone about something you are looking forward to and why.",
+        "Sharing good news you have been waiting to say.",
+        "anticipation, then excitement",
+        "excited",
+    ),
+]
+
+STARTER: list[Seed] = [*STAGE_ONE, *PHONETIC, *PROSODIC, *EXPRESSIVE, *TOPICS, *EVALUATION]
 
 
 def style(seed: Seed) -> str:

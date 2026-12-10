@@ -127,6 +127,7 @@ const kindNames: Record<string, string> = {
   technical: 'Read aloud, clearly',
   narrative: 'Read as a story',
   reading: 'Read aloud, naturally',
+  spontaneous: 'Say it in your own words',
   found: 'From an upload',
 }
 

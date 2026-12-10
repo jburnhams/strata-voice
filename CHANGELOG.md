@@ -4,6 +4,13 @@ Newest first, grouped by day. One entry per change, in the same commit or PR as 
 
 ## 2026-12-10
 
+**strata-voice: free-talk topic cards (branch `claude/project-thread-fl0s4n`)**
+Jonathan chose a studio mode for unscripted talk (2026-12-10), reversing the 2026-11-24 choice of no free talk.
+- `src/stratavoice/curriculum.py`: **new** `TOPICS`, twelve cards (`talk-01` to `talk-12`, kind `spontaneous`) after the scripted groups and before the held-out lines; eight everyday topics and four that ask for a feeling with its cue. The retired `spont-*` keys are not reused. Scoring, the manifest and coverage already treat the kind as talk with no text to match.
+- `web/src/api.ts`: the kind reads "Say it in your own words".
+- Tests: `test_curriculum.py` (the cards' place and shape), `test_studio.py` (the old-curriculum test now checks only that `spont-*` is never offered again).
+- `docs/implementation-plan.md`: the capture-route note says what was chosen.
+
 **strata-voice: stage 1, the first five minutes as connected passages with an arc, asked first (branch `claude/project-thread-fl0s4n`)**
 Jonathan (2026-12-10): record five minutes first, test the cloning models, then decide what else is worth recording, with the held-out material reserved; write short connected passages with an emotional arc ("frustration, then resignation") rather than unrelated sentences; and build the script for him to record. The reference bank's twelve single `ref-*` lines are replaced by this, and the Azure en-GB scripts stay a form reference only (their licence covers the SDK code, so no line is copied).
 - `src/stratavoice/curriculum.py`: **new** `STAGE_ONE` (26 `s1-*` prompts, about 720 words: three neutral reading passages, three conversation passages, six spoken lines, one sentence with the stress moved three ways, a statement and a question, nine expressive passages each with a scenario and an arc); `Seed` gains `arc_to` and a fixed `position`; stage 1 sits at positions from -1000, so it is asked before everything else, also on a database seeded earlier; **removed** `REFERENCE_EXPRESSIVE` (a database that holds its `ref-*` rows keeps the ones with takes and drops the rest, as for any retired starter prompt). The text is a draft for him to edit before recording.

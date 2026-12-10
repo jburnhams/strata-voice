@@ -82,7 +82,7 @@ def test_free_talk_prompts_from_an_older_curriculum_leave_unless_recorded(
     assert studio.seed(db_session) == 0
     keys = set(db_session.scalars(select(Prompt.key)))
     assert ("spont-01" in keys, "spont-02" in keys, "spont-03" in keys) == (False, True, True)  # kept with their takes
-    assert all(p.kind != curriculum.FREE_TALK for p in studio.upcoming(db_session, 100))  # never offered again
+    assert all(not p.key.startswith("spont-") for p in studio.upcoming(db_session, 100))  # never offered again
     assert judged.skipped is not None
     assert coverage.coverage(db_session).prompts == 0  # not heard yet: no words to count
     studio.seed(db_session)  # already skipped: left as it is
