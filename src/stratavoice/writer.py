@@ -63,7 +63,7 @@ MAX_CHARS = 300
 PASSAGE_CATEGORIES = ("everyday", "expressive", "narrative")
 MAX_PASSAGE_WORDS, MAX_PASSAGE_CHARS = 75, 560
 MAX_ARC = 40
-MAX_CUE = 120
+MAX_CUE = 200  # the Prompt.cue column; a scenario cue names the feeling and the situation, so it is longer than a label
 MAX_SCENARIO, MAX_EMPHASIS, MAX_DELIVERY, MAX_CONTRAST = 300, 100, 100, 60
 #: How many of each group's least said units the brief names.
 BRIEF_PHONEMES, BRIEF_SENTENCES, BRIEF_STYLES = 10, 3, 8
@@ -92,7 +92,7 @@ self-correction, a hesitation. style is "neutral" and the cue fields are null.
 - expressive: a passage or line someone would really say in a situation that calls for the style, ideally a passage \
 whose feeling moves: style is the feeling it starts in and arc_to the feeling it ends in, as one or two plain words \
 ("resigned", "playfully encouraging"), null if it stays in one feeling. cue names the feeling in a few \
-plain words; scenario is two short sentences saying when, to whom and why ("A friend has just told you their results \
+plain words; scenario is two short sentences saying when, who it is said to and why ("A friend has just told you their results \
 came back clear."); intensity is 0.3 (subtle), 0.6 (moderate) or 0.9 (strong). A stance (sarcastic, sympathetic, \
 reassuring) only makes sense with its scenario. Never exaggerated.
 - contrastive: words whose meaning depends on emphasis, intonation or rhythm: a question against a statement, a list, \

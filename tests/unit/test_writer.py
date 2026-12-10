@@ -244,3 +244,42 @@ def test_an_expressive_passage_keeps_its_arc_and_a_long_accent_line_is_still_too
     assert (done.offered, done.added) == (3, 1)
     (row,) = (r for r in _generated(db_session) if r.text == passage)
     assert (row.style, row.arc_to, row.intensity) == ("worried", "relieved", 0.6)
+
+
+def test_the_brief_carries_the_protocol_rules() -> None:
+    # The writer's rules come from the voice cloning protocol (docs/implementation-plan.md, 5-0): no personal details,
+    # the cue kept apart from the text, and an expressive cue that names the situation and who it is said to. The model
+    # is asked for these; check() does not enforce them, so a test that fails when the wording is lost is the guard.
+    assert "No personal details" in writer.SYSTEM
+    assert "The cue is delivery, kept apart from the words" in writer.SYSTEM
+    assert "never reads it aloud" in writer.SYSTEM
+    assert "who it is said to" in writer.SYSTEM
+
+
+def test_a_scenario_cue_is_kept_whole_up_to_the_column_limit() -> None:
+    # A cue with a situation and an addressee is longer than the old 120-character cap; the stored column holds 200.
+    cue = "a little tired, saying it to a colleague at the end of a long day after a very difficult week at the office, quietly, with the kettle still on in the next room"
+    assert len(cue) > 120  # longer than the old cap, so the test would fail on it
+    kept = writer.check(
+        {
+            "text": "I think that is everything for today.",
+            "category": "expressive",
+            "style": "tired",
+            "cue": cue,
+            "scenario": "You are talking to a colleague.",
+        }
+    )
+    assert kept is not None
+    assert kept.cue == cue
+    cut = writer.check(
+        {
+            "text": "I think that is everything for today.",
+            "category": "expressive",
+            "style": "tired",
+            "cue": "x" * 500,
+            "scenario": "You are talking to a colleague.",
+        }
+    )
+    assert cut is not None
+    assert cut.cue is not None
+    assert len(cut.cue) == writer.MAX_CUE
