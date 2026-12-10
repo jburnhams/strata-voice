@@ -10,6 +10,8 @@ Jonathan shared the research protocol (v0.1) and asked for the plan to follow it
 - `docs/implementation-plan.md`: **new** section "Voice cloning: a teacher and a corpus" before the written voice, with the starting facts (RTX 3060, 12 GB; about 2.4 GB free while other local models run; about 3 minutes of good studio takes so far, below the 5-minute reference bank).
 - `CHANGELOG.md`: this entry.
 
+Jonathan's direction on material: short connected passages with an emotional arc (for example frustration to resignation), not unrelated sentences. `docs/implementation-plan.md` 5-0 now has the shape.
+
 Jonathan's direction: build a small script generator and recording app rather than a static 30-minute script; start with 5 minutes of reference speech and test the cloning models; record the held-out material (5b) only after that shows what is missing. `docs/implementation-plan.md` 5b now says so.
 
 Jonathan's follow-up: ground truth at 20 minutes, and the text settled before recording. **strata-voice: the prompt writer follows the voice cloning protocol (branch `plan/voice-cloning-research`)**
