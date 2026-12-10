@@ -29,6 +29,24 @@ describe('Studio', () => {
     expectOneFilledButton()
   })
 
+  it('shows the situation before the words when a prompt has one, and the cue beside it', async () => {
+    const scenario = 'The train is cancelled for the second time and you have already missed the meeting.'
+    mock.prompts[3] = { ...mock.prompts[3], scenario, cue: 'sarcastic, strong', intensity: 0.9 }
+    openApp('/')
+    expect(await screen.findByRole('heading', { level: 2, name: fourth.text })).toBeInTheDocument()
+    expect(screen.getByText(`Situation: ${scenario}`)).toBeInTheDocument()
+    expect(screen.getByText('Say it: sarcastic, strong')).toBeInTheDocument()
+  })
+
+  it('shows the stressed word and the delivery even when the prompt has no cue label', async () => {
+    mock.prompts[3] = { ...mock.prompts[3], cue: null, emphasis: 'brilliantly', delivery: 'slow, dry' }
+    openApp('/')
+    expect(await screen.findByRole('heading', { level: 2, name: fourth.text })).toBeInTheDocument()
+    expect(screen.getByText('Stress: brilliantly')).toBeInTheDocument()
+    expect(screen.getByText('Delivery: slow, dry')).toBeInTheDocument()
+    expect(screen.queryByText(/^Say it:/)).not.toBeInTheDocument()
+  })
+
   it('records a take, keeps it, plays it back, and moves on', async () => {
     const { user } = openApp('/')
     await user.click(await screen.findByRole('button', { name: 'Record' }))

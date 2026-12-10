@@ -22,7 +22,20 @@ from typing import TYPE_CHECKING, Any
 
 from strata_python import cli as shared
 
-from stratavoice import __version__, coverage, db, exemplars, ingest, models, phonemes, pilot, settings, studio, writer
+from stratavoice import (
+    __version__,
+    coverage,
+    db,
+    exemplars,
+    ingest,
+    models,
+    passages,
+    phonemes,
+    pilot,
+    settings,
+    studio,
+    writer,
+)
 
 if TYPE_CHECKING:
     from fastapi import FastAPI
@@ -165,6 +178,21 @@ def cmd_write(args: argparse.Namespace) -> int:
     print(
         f"  {done.writer} offered {done.offered}, kept {done.added}{cost}; {done.waiting} generated prompt(s) waiting"
     )
+    return 0
+
+
+def cmd_passages(args: argparse.Namespace) -> int:
+    # The expected mistakes (no such file, not UTF-8, no origin, too few words) are one sentence, not a traceback.
+    try:
+        with open(args.file, encoding="utf-8") as f:
+            text = f.read()
+        with db.session() as s:
+            studio.seed(s)
+            done = passages.add(s, text, args.origin, args.words)
+    except (OSError, UnicodeDecodeError, ValueError) as e:
+        print(f"  could not add passages: {e}", file=sys.stderr)
+        return 1
+    print(f"  added {done.prompts} reference reading prompt(s), {done.words} words; {done.left_out} run(s) left out")
     return 0
 
 
@@ -476,6 +504,14 @@ def main(argv: Sequence[str] | None = None) -> int:
     w = sub.add_parser("write", help="have the prompt writer (strata-models' `write` role) add prompts, then rank")
     w.add_argument("--count", type=int, default=writer.DEFAULT_COUNT)
     w.set_defaults(fn=cmd_write)
+    ps = sub.add_parser(
+        "passages",
+        help="add a public-domain text file as reference reading prompts (reference audio, not scored ground truth); say where it is from",
+    )
+    ps.add_argument("file", metavar="FILE", help="a UTF-8 text file (Project Gutenberg boilerplate is cut)")
+    ps.add_argument("--origin", required=True, help="title, author, edition and licence of the text")
+    ps.add_argument("--words", type=int, default=passages.DEFAULT_WORDS, help="about how many words to add")
+    ps.set_defaults(fn=cmd_passages)
     rk = sub.add_parser("rank", help="order the generated prompts still to record by what they would add")
     rk.add_argument("--show", type=int, default=10, help="how many of the next prompts to print")
     rk.set_defaults(fn=cmd_rank)

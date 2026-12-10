@@ -306,10 +306,13 @@ function HandsFree({ studio, said, setSaid }: { studio: Studio; said: Said[]; se
                 <p className="type-label text-muted-foreground">
                   {state.phase === 'listening' && !state.paused ? 'Say this now' : 'Next to say'} · {kindName(current.kind)}
                 </p>
+                {current.scenario && <p className="type-body text-muted-foreground">Situation: {current.scenario}</p>}
                 <h2 id="now" className="type-title">
                   {current.text}
                 </h2>
                 {current.cue && <p className="type-body text-muted-foreground">Say it: {current.cue}</p>}
+                {current.emphasis && <p className="type-body text-muted-foreground">Stress: {current.emphasis}</p>}
+                {current.delivery && <p className="type-body text-muted-foreground">Delivery: {current.delivery}</p>}
               </div>
             ) : (
               <h2 id="now" className="type-heading text-muted-foreground">

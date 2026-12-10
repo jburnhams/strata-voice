@@ -2,6 +2,60 @@
 
 Newest first, grouped by day. One entry per change, in the same commit or PR as the change.
 
+## 2026-12-10
+
+**strata-voice: free-talk topic cards (branch `claude/project-thread-fl0s4n`)**
+Jonathan chose a studio mode for unscripted talk (2026-12-10), reversing the 2026-11-24 choice of no free talk.
+- `src/stratavoice/curriculum.py`: **new** `TOPICS`, twelve cards (`talk-01` to `talk-12`, kind `spontaneous`) after the scripted groups and before the held-out lines; eight everyday topics and four that ask for a feeling with its cue. The retired `spont-*` keys are not reused. Scoring, the manifest and coverage already treat the kind as talk with no text to match.
+- `web/src/api.ts`: the kind reads "Say it in your own words".
+- Tests: `test_curriculum.py` (the cards' place and shape), `test_studio.py` (the old-curriculum test now checks only that `spont-*` is never offered again).
+- `docs/implementation-plan.md`: the capture-route note says what was chosen.
+
+**strata-voice: stage 1, the first five minutes as connected passages with an arc, asked first (branch `claude/project-thread-fl0s4n`)**
+Jonathan (2026-12-10): record five minutes first, test the cloning models, then decide what else is worth recording, with the held-out material reserved; write short connected passages with an emotional arc ("frustration, then resignation") rather than unrelated sentences; and build the script for him to record. The reference bank's twelve single `ref-*` lines are replaced by this, and the Azure en-GB scripts stay a form reference only (their licence covers the SDK code, so no line is copied).
+- `src/stratavoice/curriculum.py`: **new** `STAGE_ONE` (26 `s1-*` prompts, about 720 words: three neutral reading passages, three conversation passages, six spoken lines, one sentence with the stress moved three ways, a statement and a question, nine expressive passages each with a scenario and an arc); `Seed` gains `arc_to` and a fixed `position`; stage 1 sits at positions from -1000, so it is asked before everything else, also on a database seeded earlier; **removed** `REFERENCE_EXPRESSIVE` (a database that holds its `ref-*` rows keeps the ones with takes and drops the rest, as for any retired starter prompt). The text is a draft for him to edit before recording.
+- `src/stratavoice/models.py`, `migrations/20261210_5b1c0d7e9a42_prompt_arc_to.py` (**new**): `Prompt.arc_to` (the feeling a passage ends in; `style` is where it starts).
+- `src/stratavoice/studio.py`: `PromptOut.arc_to`; the manifest's `requested_cue` gains `arc_to`; seeding honours a seed's fixed position.
+- `src/stratavoice/writer.py`: everyday, expressive and narrative prompts may be passages of up to seventy-five words; the schema and prompt ask for `arc_to`; short categories keep their limits.
+- `web/openapi.json`, `web/src/api.generated.ts`, `web/src/mocks/fixtures.ts`: regenerated for `arc_to`. The screens already show the cue ("Say it: frustration, then resignation") and the scenario, so they need no change.
+- Tests: `test_curriculum.py` (stage 1: about five minutes, first, arcs, plain reading, the stress group), `test_studio.py` (arc in the manifest; stage 1 first on an older database; tests that took the first prompt by position now name it), `test_writer.py` (a passage with its arc), `test_scoring.py`, `test_server.py`. Also merged the Remote Control plan edits of PR 42 (plan 5-0 shape, 5b held-out wording).
+- Docs: `docs/implementation-plan.md` (5-0 built list, 5a), `AGENTS.md`.
+
+**strata-voice: prompts carry a cue record, categories and an origin; public-domain reading passages; the writer follows the protocol's categories (branch `claude/project-thread-fl0s4n`)**
+Jonathan chose 20 minutes of recording and asked for the app's prompts and sources to follow the recording-text design (voice-research `voice-design/recording-text.md`, PR 9 there), which says emotion needs cues kept apart from the words. The scored text is original and public-domain books only fill the reference bank, which is not part of the scored ground truth, which changes the order the plan's 5-0 had (books first). The cloud session this was built in could not reach Project Gutenberg, so no book text is bundled: `passages` imports a file.
+- `src/stratavoice/models.py`, `migrations/20261210_31ec8b872daf_*.py` (**new**): `Prompt` gains `category`, `block`, `contrast`, `intensity`, `scenario`, `emphasis`, `delivery`, `origin`, all nullable, so a database from before keeps its prompts.
+- `src/stratavoice/curriculum.py`: `Seed` carries the same fields and a `style`; **new** `REFERENCE_EXPRESSIVE` (six deliveries at a subtle and a strong intensity, scenario cards, one contrast group each), `CATEGORIES`, `STANCES`, `READING`, `REFERENCE` and the three intensities.
+- `src/stratavoice/studio.py`: seeding, `PromptOut` and the manifest carry them; the manifest gains `requested_cue` (affect or stance, intensity, scenario, emphasis, delivery, label; null for a plain line) and `elicitation.mode` `scenario_card`; **correction:** a new starter prompt's position was taken from the starter prompts only, which would collide with an imported passage's, now from every position below the generated ones.
+- `src/stratavoice/passages.py` (**new**), `cli.py`: `passages FILE --origin TEXT [--words N]` cuts a text file (Project Gutenberg boilerplate removed) into runs of whole sentences and adds them as `reading` prompts, `source` `public-domain`, `block` `reference`, refusing a text with no origin and leaving out a run with a digit or a bracket.
+- `src/stratavoice/writer.py`: asks for the six written categories in the protocol's proportions (everyday, expressive, contrastive, accent, technical, narrative; normalisation and vocal events wait for scoring that can read digits and `[laugh]`), each with a cue record; an expressive line needs its scenario, a stressed word not in the text is dropped, an intensity snaps to subtle, moderate or strong, and a contrast group may repeat its words with another emphasis. `check` returns a `Candidate`, not a tuple; the kinds `conversational`, `technical` and `narrative` are new. The generated prompt's `origin` is the writer and the day.
+- `web/`: the Studio and Hands-free screens show the scenario above the words; `kindName` names the new kinds; `openapi.json` and `api.generated.ts` regenerated; mocks gain the null fields.
+- Tests: `tests/unit/test_passages.py` (**new**), and new or changed tests in `test_curriculum.py`, `test_studio.py`, `test_writer.py`, `test_server.py`, `tests/utils/prompts.py`, and the two web integration tests for the scenario line.
+- `docs/implementation-plan.md`, `AGENTS.md`, `README.md`: 5-0 now says what is built and what is not (no spontaneous topic cards, the edit pass, the split freeze), and that scored text is original.
+- Review fixes (strata-agent, same day): a non-string writer category is dropped instead of crashing the batch; a run repeated in another case within one import is added once; `passages` says what went wrong in a sentence (missing file, not UTF-8, no origin) and returns 1; the Studio and Hands-free screens show the stressed word and the delivery (`Stress:`, `Delivery:`), not only the cue label; the position regression test now seeds a starter after a passage. **Wording correction:** "never scored" for the reference bank meant never part of the scored ground truth, not that its takes skip the quality check; the comments and docs now say that.
+- No recording was made.
+
+**strata-voice: plan for voice cloning, a teacher and a corpus (branch `plan/voice-cloning-research`)**
+Jonathan shared the research protocol (v0.1) and asked for the plan to follow it. The protocol's stages (reference bank, ground truth, smoke test, 300-case screening, robustness, locked confirmation, student) are now steps 5a to 5g in the implementation plan, with its standing rules and the open decisions for Jonathan.
+
+- `docs/implementation-plan.md`: **new** section "Voice cloning: a teacher and a corpus" before the written voice, with the starting facts (RTX 3060, 12 GB; about 2.4 GB free while other local models run; about 3 minutes of good studio takes so far, below the 5-minute reference bank).
+- `CHANGELOG.md`: this entry.
+
+Jonathan's direction on material: short connected passages with an emotional arc (for example frustration to resignation), not unrelated sentences. `docs/implementation-plan.md` 5-0 now has the shape.
+
+Jonathan's direction: build a small script generator and recording app rather than a static 30-minute script; start with 5 minutes of reference speech and test the cloning models; record the held-out material (5b) only after that shows what is missing. `docs/implementation-plan.md` 5b now says so.
+
+Jonathan's follow-up: ground truth at 20 minutes, and the text settled before recording. **strata-voice: the prompt writer follows the voice cloning protocol (branch `plan/voice-cloning-research`)**
+Jonathan asked for the app's prompts and sources to follow the protocol. The writer's brief now carries two of its rules: no personal details in generated text (an invented person in an everyday setting instead), and the cue is delivery kept apart from the words, never read aloud. The expressive cue also names the situation and who it is said to.
+
+- `src/stratavoice/writer.py`: `SYSTEM` gains the two rules above; the expressive bullet's cue wording changes to match. `MAX_CUE` rises from 120 to 200, the `Prompt.cue` column, so a scenario cue is no longer cut mid-tail. The schema and what is stored are unchanged apart from that cap.
+- `tests/unit/test_writer.py`: **new** `test_the_brief_carries_the_protocol_rules` (the new wording is in `SYSTEM`) and `test_a_scenario_cue_is_kept_whole_up_to_the_column_limit`. The rules are prompt guidance only: `check()` does not enforce them, and deterministic enforcement (a phonetic cue must be null, an expressive one must not be) is a follow-up that changes what the writer keeps, so it is not in this change.
+- Review round on PR #42: the plan's 5-0 now lists the `upload` source and what the protocol rules mean for it; the Azure scripts are a convention reference only; conversation and spontaneous speech get a capture route to choose (uploads through ingest, or a free-talk mode not yet built); the build-order bullet moved from 5b to 5-0 so the generator and the first five minutes come before 5c.
+- `docs/implementation-plan.md`: 5-0 records the app's current sources (`starter`, `generated`) and that a public-domain source is not built yet.
+
+Emotion cues are part of 5-0: each script carries its intended delivery as a record kept apart from the words, translated per engine, with unsupported cues flagged. Step 5-0 adds the text: public-domain books and language-model prose, en-GB, with the locked challenge set written fresh and kept private.
+
+Nothing has been run on the speaker's voice yet.
+
 ## 2026-12-04
 
 **strata-voice: the writer's check flags any number it was not given, and `added` says what strict took out (branch `claude/project-thread-x0rh6e`)**

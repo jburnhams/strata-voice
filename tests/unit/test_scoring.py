@@ -15,8 +15,8 @@ def consented() -> None:
 
 
 def _read(db: Session) -> studio.PromptOut:
-    """The first prompt in the queue."""
-    return studio.prompts(db)[0]
+    """A short plain sentence: stage 1 is asked first now, and its passages are long to mimic word by word."""
+    return next(p for p in studio.prompts(db) if p.key == "phon-01")
 
 
 def test_a_take_said_as_written_is_good_and_cropped(db_session: Session, consented: None, models: FakeModels):
@@ -36,7 +36,7 @@ def test_a_take_said_as_written_is_good_and_cropped(db_session: Session, consent
     assert job["priority"] == "high"
     assert job["params"] == {"path": studio.take_file(db_session, kept.id), "language": "en", "word_timestamps": True}
 
-    assert prompt.id not in [p.id for p in studio.upcoming(db_session)]
+    assert prompt.id not in [p.id for p in studio.upcoming(db_session, 100)]
     record = next(r for r in studio.manifest(db_session) if r["prompt"]["key"] == prompt.key)
     assert record["speech"] == {"start": 0.15, "end": 1.15}
     assert record["asr"] == {"model": "fake-transcribe", "hypothesis": prompt.text.upper()}
@@ -58,15 +58,15 @@ def test_a_misread_take_is_asked_for_again_unless_kept_anyway(db_session: Sessio
     first, last = (w.strip(".,!?;:\u2019'\u201c\u201d").lower() for w in (words[0], words[-1]))
     assert problem.sentence.startswith(f"Some words were not the prompt's: \u201c{first}\u201d, \u201c{last}\u201d.")
     assert "It heard \u201cMumble" in problem.sentence
-    assert prompt.id in [p.id for p in studio.upcoming(db_session)]  # back in the queue: the studio asks again
+    assert prompt.id in [p.id for p in studio.upcoming(db_session, 100)]  # back in the queue: the studio asks again
     assert studio.progress(db_session).recorded == 0
     assert all(r["prompt"]["key"] != prompt.key for r in studio.manifest(db_session))  # not in the dataset
 
     assert studio.accept_take(db_session, t.id).accepted is True  # kept anyway: a name the recogniser does not know
-    assert prompt.id not in [p.id for p in studio.upcoming(db_session)]
+    assert prompt.id not in [p.id for p in studio.upcoming(db_session, 100)]
     assert next(r for r in studio.manifest(db_session) if r["prompt"]["key"] == prompt.key)["quality"]["accepted"]
     studio.accept_take(db_session, t.id, accepted=False)
-    assert prompt.id in [p.id for p in studio.upcoming(db_session)]
+    assert prompt.id in [p.id for p in studio.upcoming(db_session, 100)]
 
 
 def test_chatter_around_the_prompt_is_cropped_out_and_more_said_inside_it_or_nothing_said(
@@ -120,7 +120,7 @@ def test_a_clean_take_is_unchecked_when_the_service_cannot_answer(
     prompt = _read(db_session)
     t = studio.score_take(db_session, studio.add_take(db_session, prompt.id, speech()).id)
     assert (t.verdict, t.problems) == ("unchecked", [])
-    assert prompt.id not in [p.id for p in studio.upcoming(db_session)]  # never held up by the service
+    assert prompt.id not in [p.id for p in studio.upcoming(db_session, 100)]  # never held up by the service
     assert studio.unscored(db_session) == [t.id]
 
     models.down = False

@@ -128,7 +128,7 @@ def test_settings_roundtrip_and_server_main(client: TestClient, monkeypatch: pyt
 
 def test_a_take_is_judged_as_it_is_kept_and_can_be_judged_again(client: TestClient, models: FakeModels):
     client.put("/api/settings", json={"consented_on": "2026-11-24"})
-    prompt = next(p for p in client.get("/api/prompts").json() if p["kind"] == "phonetic")
+    prompt = next(p for p in client.get("/api/prompts").json() if p["key"] == "s1-line-01")  # in the first ten
     kept = client.post(f"/api/prompts/{prompt['id']}/takes", content=speech(), headers=WAV).json()
     assert (kept["verdict"], kept["problems"]) == ("unchecked", [])  # strata-models is down: kept, not refused
 
@@ -160,7 +160,7 @@ def test_coverage_and_writing_prompts(client: TestClient, models: FakeModels):
     r = client.post("/api/prompts/write", json={"count": 2})
     assert (r.status_code, r.json()["detail"]) == (502, "The prompt writer's answer had no list of prompts. Try again.")
 
-    models.results["write"] = offer(candidate("Is it raining yet?", "prosodic", "worried", "a worried question"))
+    models.results["write"] = offer(candidate("Is it raining yet?", "contrastive", "worried", "a worried question"))
     done = client.post("/api/prompts/write", json={}).json()  # the default batch size
     assert (done["added"], done["waiting"]) == (1, 1)
     assert models.jobs[-1]["params"]["prompt"].startswith(f"Write {writer.DEFAULT_COUNT} new prompts")

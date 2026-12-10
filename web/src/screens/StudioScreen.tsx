@@ -282,10 +282,13 @@ function PromptCard({
     <section aria-labelledby="prompt" className="grid gap-6">
       <div className="grid gap-2">
         <p className="type-label text-muted-foreground">{kindName(prompt.kind)}</p>
+        {prompt.scenario && <p className="type-body text-muted-foreground">Situation: {prompt.scenario}</p>}
         <h2 id="prompt" className="type-title">
           {prompt.text}
         </h2>
         {prompt.cue && <p className="type-body text-muted-foreground">Say it: {prompt.cue}</p>}
+        {prompt.emphasis && <p className="type-body text-muted-foreground">Stress: {prompt.emphasis}</p>}
+        {prompt.delivery && <p className="type-body text-muted-foreground">Delivery: {prompt.delivery}</p>}
       </div>
 
       {recorder.state.phase === 'recording' && (

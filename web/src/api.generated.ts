@@ -1032,16 +1032,34 @@ export interface components {
          * @description A prompt with how far it has got: how many takes, and whether it was skipped.
          */
         PromptOut: {
+            /** Arc To */
+            arc_to: string | null;
+            /** Block */
+            block: string | null;
+            /** Category */
+            category: string | null;
+            /** Contrast */
+            contrast: string | null;
             /** Cue */
             cue: string | null;
+            /** Delivery */
+            delivery: string | null;
+            /** Emphasis */
+            emphasis: string | null;
             /** Id */
             id: number;
+            /** Intensity */
+            intensity: number | null;
             /** Key */
             key: string;
             /** Kind */
             kind: string;
+            /** Origin */
+            origin: string | null;
             /** Partition */
             partition: string;
+            /** Scenario */
+            scenario: string | null;
             /** Score */
             score: number | null;
             /** Skipped */

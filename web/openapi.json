@@ -997,6 +997,50 @@
    "PromptOut": {
     "description": "A prompt with how far it has got: how many takes, and whether it was skipped.",
     "properties": {
+     "arc_to": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Arc To"
+     },
+     "block": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Block"
+     },
+     "category": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Category"
+     },
+     "contrast": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Contrast"
+     },
      "cue": {
       "anyOf": [
        {
@@ -1008,9 +1052,42 @@
       ],
       "title": "Cue"
      },
+     "delivery": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Delivery"
+     },
+     "emphasis": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Emphasis"
+     },
      "id": {
       "title": "Id",
       "type": "integer"
+     },
+     "intensity": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Intensity"
      },
      "key": {
       "title": "Key",
@@ -1020,9 +1097,31 @@
       "title": "Kind",
       "type": "string"
      },
+     "origin": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Origin"
+     },
      "partition": {
       "title": "Partition",
       "type": "string"
+     },
+     "scenario": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Scenario"
      },
      "score": {
       "anyOf": [
@@ -1074,7 +1173,16 @@
      "skipped",
      "style",
      "source",
-     "score"
+     "score",
+     "category",
+     "block",
+     "contrast",
+     "intensity",
+     "scenario",
+     "emphasis",
+     "delivery",
+     "origin",
+     "arc_to"
     ],
     "title": "PromptOut",
     "type": "object"

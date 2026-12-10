@@ -123,6 +123,11 @@ const kindNames: Record<string, string> = {
   prosodic: 'Read with this delivery',
   expressive: 'Read with feeling',
   evaluation: 'Held out for testing',
+  conversational: 'Read as you would say it',
+  technical: 'Read aloud, clearly',
+  narrative: 'Read as a story',
+  reading: 'Read aloud, naturally',
+  spontaneous: 'Say it in your own words',
   found: 'From an upload',
 }
 
