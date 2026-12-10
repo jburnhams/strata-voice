@@ -10,7 +10,7 @@ Jonathan shared the research protocol (v0.1) and asked for the plan to follow it
 - `docs/implementation-plan.md`: **new** section "Voice cloning: a teacher and a corpus" before the written voice, with the starting facts (RTX 3060, 12 GB; about 2.4 GB free while other local models run; about 3 minutes of good studio takes so far, below the 5-minute reference bank).
 - `CHANGELOG.md`: this entry.
 
-Jonathan's follow-up: ground truth at 20 minutes, and the text settled before recording. Step 5-0 adds the text: public-domain books and language-model prose, en-GB, with the locked challenge set written fresh and kept private.
+Jonathan's follow-up: ground truth at 20 minutes, and the text settled before recording. Emotion cues are part of 5-0: each script carries its intended delivery as a record kept apart from the words, translated per engine, with unsupported cues flagged. Step 5-0 adds the text: public-domain books and language-model prose, en-GB, with the locked challenge set written fresh and kept private.
 
 Nothing has been run on the speaker's voice yet.
 
