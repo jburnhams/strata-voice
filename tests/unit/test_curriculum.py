@@ -34,7 +34,7 @@ def test_the_reference_bank_has_six_deliveries_each_at_two_intensities_in_a_grou
         assert b.cue
         assert a.cue != b.cue
         assert a.scenario  # every expressive card says when, to whom and why
-        assert a.partition == "train"  # a reference line is never scored; it is not held out either
+        assert a.partition == "train"  # reference lines are not scored ground truth, nor held out
     assert {curriculum.style(s) for s in pairs} >= {"sarcastic", "sympathetic", "whispered", "annoyed"}
     assert set(curriculum.STANCES) <= set(curriculum.STYLES)
     assert all(len(s.scenario or "") <= 300 for s in pairs)
