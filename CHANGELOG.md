@@ -2,6 +2,16 @@
 
 Newest first, grouped by day. One entry per change, in the same commit or PR as the change.
 
+## 2026-12-10
+
+**strata-voice: plan for voice cloning, a teacher and a corpus (branch `plan/voice-cloning-research`)**
+Jonathan shared the research protocol (v0.1) and asked for the plan to follow it. The protocol's stages (reference bank, ground truth, smoke test, 300-case screening, robustness, locked confirmation, student) are now steps 5a to 5g in the implementation plan, with its standing rules and the open decisions for Jonathan.
+
+- `docs/implementation-plan.md`: **new** section "Voice cloning: a teacher and a corpus" before the written voice, with the starting facts (RTX 3060, 12 GB; about 2.4 GB free while other local models run; about 3 minutes of good studio takes so far, below the 5-minute reference bank).
+- `CHANGELOG.md`: this entry.
+
+Nothing has been run on the speaker's voice yet.
+
 ## 2026-12-04
 
 **strata-voice: the writer's check flags any number it was not given, and `added` says what strict took out (branch `claude/project-thread-x0rh6e`)**
