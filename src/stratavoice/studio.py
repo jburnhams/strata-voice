@@ -65,6 +65,15 @@ class PromptOut(ApiModel):
     style: str | None
     source: str
     score: float | None
+    # The cue record and where the line belongs (models.Prompt): shown to the speaker, never spoken.
+    category: str | None = None
+    block: str | None = None
+    contrast: str | None = None
+    intensity: float | None = None
+    scenario: str | None = None
+    emphasis: str | None = None
+    delivery: str | None = None
+    origin: str | None = None
 
 
 class TakeOut(ApiModel):
@@ -134,7 +143,9 @@ def seed(db: Session) -> int:
             p.skipped = _now()
             retired = True
     have = set(db.scalars(select(Prompt.key)))
-    position = db.scalar(select(func.max(Prompt.position)).where(Prompt.source == "starter")) or 0
+    position = (
+        db.scalar(select(func.max(Prompt.position)).where(Prompt.position < coverage.GENERATED_BASE)) or 0
+    )  # after the starter set and any passages (passages.py), before the generated prompts (rank() places those)
     added = 0
     for s in curriculum.STARTER:
         if s.key in have:
@@ -153,6 +164,14 @@ def seed(db: Session) -> int:
                 created=_now(),
                 style=curriculum.style(s),
                 phonemes=phonemes.ipa_or_none(s.text),
+                category=s.category,
+                block=s.block,
+                contrast=s.contrast,
+                intensity=s.intensity,
+                scenario=s.scenario,
+                emphasis=s.emphasis,
+                delivery=s.delivery,
+                origin=s.origin,
             )
         )
     if added or retired:
@@ -198,6 +217,14 @@ def _prompt_out(p: Prompt, takes: int) -> PromptOut:
         style=p.style,
         source=p.source,
         score=p.score,
+        category=p.category,
+        block=p.block,
+        contrast=p.contrast,
+        intensity=p.intensity,
+        scenario=p.scenario,
+        emphasis=p.emphasis,
+        delivery=p.delivery,
+        origin=p.origin,
     )
 
 
@@ -430,6 +457,24 @@ def remove_take(db: Session, take_id: int) -> TakeOut:
     return gone
 
 
+def _cue_record(p: Prompt) -> dict[str, Any] | None:
+    """The delivery a prompt asked for, as the protocol's record: an affect or a stance (a stance is one of
+    curriculum.STANCES, which a scenario makes real), its intensity, the situation, the stressed word and the delivery.
+    None for a plain line, the uncoached baseline."""
+    if not (p.scenario or p.emphasis or p.delivery or p.intensity is not None or p.cue):
+        return None
+    stance = p.style if p.style in curriculum.STANCES else None
+    return {
+        "affect": None if stance or p.style in (None, "neutral") else p.style,
+        "stance": stance,
+        "intensity": p.intensity,
+        "scenario": p.scenario,
+        "emphasis": p.emphasis,
+        "delivery": p.delivery,
+        "label": p.cue,
+    }
+
+
 def manifest(db: Session) -> Iterator[dict[str, Any]]:
     """The dataset as spec §5's JSON records, one per prompt's take in use (its newest usable one), in queue order: a
         prompt whose takes were all judged `retry` is left out. `audio_uri` is relative to the recordings folder, or
@@ -446,15 +491,26 @@ def manifest(db: Session) -> Iterator[dict[str, Any]]:
             "audio_uri": t.path if t.root in ("", settings.recordings_dir()) else _file(t),
             "sha256": t.sha256,
             "text": t.transcript if p.kind == curriculum.FREE_TALK else p.text,
-            "prompt": {"key": p.key, "text": p.text, "kind": p.kind, "source": p.source, "writer": p.writer},
+            "prompt": {
+                "key": p.key,
+                "text": p.text,
+                "kind": p.kind,
+                "source": p.source,
+                "writer": p.writer,
+                "category": p.category,
+                "block": p.block,
+                "contrast": p.contrast,
+                "origin": p.origin,
+            },
             "locale": LOCALE,
             "phonemes": None if p.kind == curriculum.FREE_TALK else p.phonemes,
             "requested_style": None
             if p.style is None
             else {"vocabulary": STYLE_VOCABULARY, "category": p.style, "label": p.cue},
+            "requested_cue": _cue_record(p),
             "observed_style": {"review_status": "unverified"},
             "elicitation": {
-                "mode": "found" if found else "written_label" if p.cue else "plain_text",
+                "mode": "found" if found else "scenario_card" if p.scenario else "written_label" if p.cue else "plain_text",
                 "demonstration_heard": False,
             },
             "found": None

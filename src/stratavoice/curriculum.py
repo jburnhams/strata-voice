@@ -17,7 +17,15 @@ free-talk prompts (2026-11-24), so every prompt is read from its text.
 `STYLES` is the vocabulary a prompt's delivery is counted in (coverage.py) and the prompt writer chooses from: the
 W3C EmotionML "everyday" categories that suit mild, everyday speech, plus neutral, and four stances that are not
 emotions (sarcastic, sympathetic, reassuring, whispered; the spec leaves open how to encode stance, §15). `style()`
-gives each starter prompt its one."""
+gives each starter prompt its one.
+
+The recording-text design (voice-research `voice-design/recording-text.md`, 2026-12-10) adds what a line needs for the
+teacher-selection protocol, kept on the prompt apart from its words: a `category` (the protocol's challenge case
+types), a `block` (`reference` for audio that conditions a model and is never scored; ground-truth lines carry none
+until the split is frozen), a `contrast` group (lines that share words and differ in delivery stay in one split), a cue
+record (`intensity`, `scenario`, `emphasis`, `delivery`; the affect or stance is `style`) and an `origin` (the edition and
+licence of public-domain text, or the writer and date of generated text). The cue is shown to the speaker and never
+spoken; a line with no cue is the uncoached baseline."""
 
 from dataclasses import dataclass
 
@@ -29,9 +37,31 @@ class Seed:
     text: str
     cue: str | None = None
     partition: str = "train"
+    style: str | None = None  # an affect or a stance from STYLES; None leaves it to _STYLE_OF, then neutral
+    category: str | None = None
+    block: str | None = None
+    contrast: str | None = None
+    intensity: float | None = None
+    scenario: str | None = None
+    emphasis: str | None = None
+    delivery: str | None = None
+    origin: str | None = None
 
 
 KINDS = ("phonetic", "prosodic", "expressive", "evaluation")
+#: Kinds that exist beside the starter's four: continuous reading of public-domain text (passages.py), and the
+#: writer's kinds for the protocol's everyday, technical and narrative cases (writer.py).
+READING = "reading"
+#: The protocol's challenge case types (the recording-text design). Text normalisation and vocal events are not
+#: written yet: a digit is read back as words and a `[laugh]` is not in the prompt's words, so scoring needs to know
+#: both first.
+CATEGORIES = ("everyday", "expressive", "contrastive", "accent", "technical", "narrative", "normalisation", "vocal")
+#: `reference` audio conditions a model and is never scored; ground-truth lines get theirs when the split is frozen.
+REFERENCE = "reference"
+#: The protocol's three delivery strengths, as the intensity a cue carries.
+SUBTLE, MODERATE, STRONG = 0.3, 0.6, 0.9
+#: The styles that are a stance, not a feeling: a stance comes from the scenario, not a label alone (Expresso).
+STANCES = ("sarcastic", "sympathetic", "reassuring")
 #: The kind of the free-talk prompts a database seeded before 2026-11-24 may hold. None is offered any more, but a take
 #: of one keeps its own handling: no text to match, and its transcript is its training text.
 FREE_TALK = "spontaneous"
@@ -155,9 +185,77 @@ EVALUATION = [
     Seed("eval-06", "evaluation", "Don't forget your umbrella; it's meant to pour later.", "caring", "eval"),
 ]
 
-STARTER: list[Seed] = [*PHONETIC, *PROSODIC, *EXPRESSIVE, *EVALUATION]
+STARTER: list[Seed] = [*PHONETIC, *PROSODIC, *EXPRESSIVE, *REFERENCE_EXPRESSIVE, *EVALUATION]
+
+
+def _expressive_pair(name: str, style_: str, feeling: str, scenario: str, text: str) -> list[Seed]:
+    """One line at two intensities for the reference bank: the same words and scenario, a subtle and a strong delivery,
+    a contrast group of their own so the pair stays together."""
+    return [
+        Seed(
+            f"ref-{name}-{level}",
+            "expressive",
+            text,
+            f"{feeling}, {level}",
+            style=style_,
+            category="expressive",
+            block=REFERENCE,
+            contrast=f"ref-{name}",
+            intensity=strength,
+            scenario=scenario,
+        )
+        for level, strength in (("subtle", SUBTLE), ("strong", STRONG))
+    ]
+
+
+#: The reference bank's expressive block (about two minutes): six deliveries, each a line at two intensities. The lines
+#: are written for this app; the scenario says when, to whom and why, and is read, not spoken.
+REFERENCE_EXPRESSIVE = [
+    *_expressive_pair(
+        "happy",
+        "happy",
+        "delighted",
+        "A friend has just told you their test results came back clear.",
+        "That's the best news I've had all week.",
+    ),
+    *_expressive_pair(
+        "sad",
+        "sad",
+        "sad",
+        "A neighbour you liked has told you they are moving away.",
+        "I'll really miss having you next door.",
+    ),
+    *_expressive_pair(
+        "annoyed",
+        "annoyed",
+        "irritated",
+        "The bins have blocked your drive for the third time this week.",
+        "That's the third time this week they've blocked the drive.",
+    ),
+    *_expressive_pair(
+        "sympathetic",
+        "sympathetic",
+        "sympathetic",
+        "A colleague says they were up all night with a poorly child.",
+        "That sounds exhausting. Do you want to sit down for a minute?",
+    ),
+    *_expressive_pair(
+        "sarcastic",
+        "sarcastic",
+        "sarcastic",
+        "The train is cancelled for the second time and you have already missed the meeting.",
+        "Oh, brilliant. That's exactly what I needed.",
+    ),
+    *_expressive_pair(
+        "whispered",
+        "whispered",
+        "whispered",
+        "Someone is asleep on the sofa and you need to tell your partner dinner is ready.",
+        "Dinner's ready, but don't wake him up.",
+    ),
+]
 
 
 def style(seed: Seed) -> str:
-    """A starter prompt's style: its cue's, or neutral."""
-    return _STYLE_OF.get(seed.key, "neutral")
+    """A starter prompt's style: its own, its cue's, or neutral."""
+    return seed.style or _STYLE_OF.get(seed.key, "neutral")

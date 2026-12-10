@@ -95,6 +95,21 @@ class Prompt(Base):
     phonemes: Mapped[str | None] = mapped_column(Text, default=None)
     writer: Mapped[str | None] = mapped_column(String(100), default=None)
     score: Mapped[float | None] = mapped_column(Float, default=None)
+    # The recording-text design (curriculum.py, 2026-12-10). `category` is the protocol's challenge case type and `block`
+    # `reference` for audio that conditions a model and is never scored (None: a ground-truth line, until the split is
+    # frozen); `contrast` names a group of lines with the same words and different delivery, kept in one split. The
+    # cue record is shown to the speaker and never spoken: how strongly (`intensity`, 0.3 subtle, 0.6 moderate, 0.9
+    # strong), the situation (`scenario`), the word stressed (`emphasis`) and how (`delivery`: rate, a pause); the
+    # affect or stance itself is `style`. `origin` is where the text came from: the edition and licence of public-domain
+    # text, or the writer and date of generated text.
+    category: Mapped[str | None] = mapped_column(String(20), default=None)
+    block: Mapped[str | None] = mapped_column(String(20), default=None)
+    contrast: Mapped[str | None] = mapped_column(String(60), default=None)
+    intensity: Mapped[float | None] = mapped_column(Float, default=None)
+    scenario: Mapped[str | None] = mapped_column(String(300), default=None)
+    emphasis: Mapped[str | None] = mapped_column(String(100), default=None)
+    delivery: Mapped[str | None] = mapped_column(String(100), default=None)
+    origin: Mapped[str | None] = mapped_column(String(300), default=None)
 
 
 class Take(Base):
