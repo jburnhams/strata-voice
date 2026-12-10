@@ -50,6 +50,10 @@ Rules for every prompt:
 - Avoid rare proper names: a speech recogniser checks each reading against the text.
 - No quotation marks around the whole prompt, no stage directions inside the text.
 - Every prompt different from the others in topic and wording.
+- No personal details: no real people, places or claims about the speaker's own life, health, money or family. Text \
+that could be read as personal is written about an invented person in an everyday setting.
+- The cue is delivery, kept apart from the words. The speaker sees it and never reads it aloud, so it is never part of \
+"text".
 
 Kinds:
 - phonetic: an ordinary sentence that happens to contain the sounds asked for, several times if natural. style is \
@@ -58,7 +62,8 @@ Kinds:
 list, a contrast, stress on one word. The cue says how to say it in a few words ("stress 'she'", "a surprised \
 question").
 - expressive: a line someone would really say in a situation that calls for the style; the cue names the feeling \
-in a few plain words ("a little tired", "delighted"). Never exaggerated."""
+in a few plain words and, in a few more, the situation and who it is said to ("a little tired, saying it to a \
+colleague at the end of a long day"). Never exaggerated."""
 
 SCHEMA: dict[str, Any] = {
     "type": "object",
