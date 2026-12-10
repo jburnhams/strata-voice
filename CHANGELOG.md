@@ -10,7 +10,13 @@ Jonathan shared the research protocol (v0.1) and asked for the plan to follow it
 - `docs/implementation-plan.md`: **new** section "Voice cloning: a teacher and a corpus" before the written voice, with the starting facts (RTX 3060, 12 GB; about 2.4 GB free while other local models run; about 3 minutes of good studio takes so far, below the 5-minute reference bank).
 - `CHANGELOG.md`: this entry.
 
-Jonathan's follow-up: ground truth at 20 minutes, and the text settled before recording. Emotion cues are part of 5-0: each script carries its intended delivery as a record kept apart from the words, translated per engine, with unsupported cues flagged. Step 5-0 adds the text: public-domain books and language-model prose, en-GB, with the locked challenge set written fresh and kept private.
+Jonathan's follow-up: ground truth at 20 minutes, and the text settled before recording. **strata-voice: the prompt writer follows the voice cloning protocol (branch `plan/voice-cloning-research`)**
+Jonathan asked for the app's prompts and sources to follow the protocol. The writer's brief now carries two of its rules: no personal details in generated text (an invented person in an everyday setting instead), and the cue is delivery kept apart from the words, never read aloud. The expressive cue also names the situation and who it is said to.
+
+- `src/stratavoice/writer.py`: `SYSTEM` gains the two rules above; the expressive bullet's cue wording changes to match. No change to the schema or to what is stored.
+- `docs/implementation-plan.md`: 5-0 records the app's current sources (`starter`, `generated`) and that a public-domain source is not built yet.
+
+Emotion cues are part of 5-0: each script carries its intended delivery as a record kept apart from the words, translated per engine, with unsupported cues flagged. Step 5-0 adds the text: public-domain books and language-model prose, en-GB, with the locked challenge set written fresh and kept private.
 
 Nothing has been run on the speaker's voice yet.
 
