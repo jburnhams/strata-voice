@@ -185,8 +185,6 @@ EVALUATION = [
     Seed("eval-06", "evaluation", "Don't forget your umbrella; it's meant to pour later.", "caring", "eval"),
 ]
 
-STARTER: list[Seed] = [*PHONETIC, *PROSODIC, *EXPRESSIVE, *REFERENCE_EXPRESSIVE, *EVALUATION]
-
 
 def _expressive_pair(name: str, style_: str, feeling: str, scenario: str, text: str) -> list[Seed]:
     """One line at two intensities for the reference bank: the same words and scenario, a subtle and a strong delivery,
@@ -254,6 +252,9 @@ REFERENCE_EXPRESSIVE = [
         "Dinner's ready, but don't wake him up.",
     ),
 ]
+
+
+STARTER: list[Seed] = [*PHONETIC, *PROSODIC, *EXPRESSIVE, *REFERENCE_EXPRESSIVE, *EVALUATION]
 
 
 def style(seed: Seed) -> str:

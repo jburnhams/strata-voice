@@ -18,6 +18,7 @@ uv run strata-voice takes                 # the takes kept, newest first
 uv run strata-voice manifest -o takes.jsonl   # one record per prompt (its newest take), for training
 uv run strata-voice coverage              # which sounds, stress patterns, sentence types and styles are said, least first
 uv run strata-voice write --count 40      # have the prompt writer (strata-models' `write` role) add prompts, then rank them
+uv run strata-voice passages book.txt --origin "Title, Author, edition, licence"   # public-domain text as reference reading
 uv run strata-voice rank                  # order the written prompts by what they would add
 uv run strata-voice pilot                 # the newest session's takes against each scoring threshold, to tune them
 uv run strata-voice ingest talk.m4a       # bring in a recording: level, transcribe, cut into sentences, keep the speaker's

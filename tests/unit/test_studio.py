@@ -183,10 +183,21 @@ def test_the_manifest_has_one_record_per_prompt_its_newest_take(db_session: Sess
         "audio_uri": f"human/take_{retry.id:06d}.wav",
         "sha256": hashlib.sha256(newest).hexdigest(),
         "text": phon.text,
-        "prompt": {"key": phon.key, "text": phon.text, "kind": "phonetic", "source": "starter", "writer": None},
+        "prompt": {
+            "key": phon.key,
+            "text": phon.text,
+            "kind": "phonetic",
+            "source": "starter",
+            "writer": None,
+            "category": None,
+            "block": None,
+            "contrast": None,
+            "origin": None,
+        },
         "locale": "en-GB",
         "phonemes": phonemes.ipa(phon.text),  # espeak's en-GB IPA, kept on the prompt
         "requested_style": {"vocabulary": studio.STYLE_VOCABULARY, "category": "neutral", "label": None},
+        "requested_cue": None,  # a plain line carries no cue: the uncoached baseline
         "observed_style": {"review_status": "unverified"},
         "elicitation": {"mode": "plain_text", "demonstration_heard": False},
         "audio": {"sample_rate": 16_000, "sample_width": 2, "seconds": 1.0},
@@ -210,6 +221,15 @@ def test_the_manifest_has_one_record_per_prompt_its_newest_take(db_session: Sess
     }
     assert (expr_rec["requested_style"]["category"], expr_rec["requested_style"]["label"]) == ("excited", expr.cue)
     assert expr_rec["elicitation"]["mode"] == "written_label"
+    assert expr_rec["requested_cue"] == {
+        "affect": "excited",
+        "stance": None,
+        "intensity": None,
+        "scenario": None,
+        "emphasis": None,
+        "delivery": None,
+        "label": expr.cue,
+    }
     assert json.loads(studio.manifest_line(phon_rec)) == phon_rec
     assert studio.manifest_line(phon_rec).endswith("}\n")
 
@@ -256,3 +276,31 @@ def test_the_queue_is_paged_by_a_cursor_that_survives_takes_leaving_it(db_sessio
     assert len(first.items) + len(second.items) + len(rest.items) == len(curriculum.STARTER)
     with pytest.raises(ValueError, match="not a place in the queue"):
         studio.queue_page(db_session, after="soon")
+
+
+def test_a_reference_line_carries_its_cue_record_into_the_manifest(db_session: Session, consented: None):
+    """The scenario card: a stance (sarcasm) comes with its situation and intensity, kept apart from the words."""
+    listed = studio.prompts(db_session)
+    strong = next(p for p in listed if p.key == "ref-sarcastic-strong")
+    assert (strong.block, strong.category, strong.contrast, strong.intensity) == (
+        "reference",
+        "expressive",
+        "ref-sarcastic",
+        0.9,
+    )
+    assert strong.scenario is not None
+    assert strong.cue == "sarcastic, strong"
+    studio.add_take(db_session, strong.id, sine_wav(0.5))
+    (record,) = studio.manifest(db_session)
+    assert record["elicitation"]["mode"] == "scenario_card"
+    assert record["requested_cue"] == {
+        "affect": None,
+        "stance": "sarcastic",  # a stance, not a feeling
+        "intensity": 0.9,
+        "scenario": strong.scenario,
+        "emphasis": None,
+        "delivery": None,
+        "label": "sarcastic, strong",
+    }
+    assert record["prompt"]["block"] == "reference"
+    assert record["prompt"]["contrast"] == "ref-sarcastic"

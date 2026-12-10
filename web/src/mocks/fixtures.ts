@@ -41,6 +41,15 @@ export const initialPrompts: Prompt[] = seeds.map(([key, kind, text, cue, partit
   style,
   source: 'starter',
   score: null,
+  // the cue record and where the line belongs: none on these starter lines but their cue label
+  category: null,
+  block: null,
+  contrast: null,
+  intensity: null,
+  scenario: null,
+  emphasis: null,
+  delivery: null,
+  origin: null,
 }))
 
 /** What a batch from the prompt writer comes back as (`POST /api/prompts/write`). */

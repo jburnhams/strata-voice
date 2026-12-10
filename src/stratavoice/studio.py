@@ -510,7 +510,13 @@ def manifest(db: Session) -> Iterator[dict[str, Any]]:
             "requested_cue": _cue_record(p),
             "observed_style": {"review_status": "unverified"},
             "elicitation": {
-                "mode": "found" if found else "scenario_card" if p.scenario else "written_label" if p.cue else "plain_text",
+                "mode": "found"
+                if found
+                else "scenario_card"
+                if p.scenario
+                else "written_label"
+                if p.cue
+                else "plain_text",
                 "demonstration_heard": False,
             },
             "found": None

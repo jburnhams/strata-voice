@@ -12,7 +12,7 @@ from stratavoice.models import Prompt
 
 
 def offer(*items: dict[str, Any], cost: float | None = 0.031, as_text: bool = False) -> dict[str, Any]:
-    """The write role's result offering `items` ({text, kind, style, cue}). `as_text` gives the JSON only as the
+    """The write role's result offering `items` (see `candidate`). `as_text` gives the JSON only as the
     answer's text, as a model that ignored the schema does."""
     body = {"prompts": list(items)}
     if as_text:
@@ -22,8 +22,13 @@ def offer(*items: dict[str, Any], cost: float | None = 0.031, as_text: bool = Fa
     return {"text": "", "json": body, "cost_usd": cost}
 
 
-def candidate(text: str, kind: str = "phonetic", style: str = "neutral", cue: str | None = None) -> dict[str, Any]:
-    return {"text": text, "kind": kind, "style": style, "cue": cue}
+def candidate(
+    text: str, category: str = "accent", style: str = "neutral", cue: str | None = None, **record: Any
+) -> dict[str, Any]:
+    """One offered prompt, as the schema asks: its words and category, and a cue record (`intensity`, `scenario`,
+    `emphasis`, `delivery`, `contrast`) that is null unless the test gives it."""
+    fields: dict[str, Any] = dict.fromkeys(("intensity", "scenario", "emphasis", "delivery", "contrast"))
+    return {"text": text, "category": category, "style": style, "cue": cue, **fields, **record}
 
 
 def generated(

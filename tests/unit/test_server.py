@@ -160,7 +160,7 @@ def test_coverage_and_writing_prompts(client: TestClient, models: FakeModels):
     r = client.post("/api/prompts/write", json={"count": 2})
     assert (r.status_code, r.json()["detail"]) == (502, "The prompt writer's answer had no list of prompts. Try again.")
 
-    models.results["write"] = offer(candidate("Is it raining yet?", "prosodic", "worried", "a worried question"))
+    models.results["write"] = offer(candidate("Is it raining yet?", "contrastive", "worried", "a worried question"))
     done = client.post("/api/prompts/write", json={}).json()  # the default batch size
     assert (done["added"], done["waiting"]) == (1, 1)
     assert models.jobs[-1]["params"]["prompt"].startswith(f"Write {writer.DEFAULT_COUNT} new prompts")
