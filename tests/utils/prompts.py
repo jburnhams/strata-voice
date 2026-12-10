@@ -27,7 +27,7 @@ def candidate(
 ) -> dict[str, Any]:
     """One offered prompt, as the schema asks: its words and category, and a cue record (`intensity`, `scenario`,
     `emphasis`, `delivery`, `contrast`) that is null unless the test gives it."""
-    fields: dict[str, Any] = dict.fromkeys(("intensity", "scenario", "emphasis", "delivery", "contrast"))
+    fields: dict[str, Any] = dict.fromkeys(("intensity", "scenario", "emphasis", "delivery", "contrast", "arc_to"))
     return {"text": text, "category": category, "style": style, "cue": cue, **fields, **record}
 
 

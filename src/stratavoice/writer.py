@@ -58,6 +58,11 @@ KINDS = tuple(KIND_OF.values())
 INTENSITIES = (curriculum.SUBTLE, curriculum.MODERATE, curriculum.STRONG)
 MIN_WORDS, MAX_WORDS = 3, 30
 MAX_CHARS = 300
+#: Everyday, expressive and narrative prompts may be short connected passages (Jonathan, 2026-12-10): running speech has
+#: the pacing and carry-over that isolated lines lack. A prompt's text is at most 600 characters.
+PASSAGE_CATEGORIES = ("everyday", "expressive", "narrative")
+MAX_PASSAGE_WORDS, MAX_PASSAGE_CHARS = 75, 560
+MAX_ARC = 40
 MAX_CUE = 120
 MAX_SCENARIO, MAX_EMPHASIS, MAX_DELIVERY, MAX_CONTRAST = 300, 100, 100, 60
 #: How many of each group's least said units the brief names.
@@ -69,7 +74,9 @@ natural, everyday British English (spelling, vocabulary and idiom), easy to read
 plausible. Never ask for a caricature: expression is mild and everyday, as in real life.
 
 Rules for every prompt:
-- One to three sentences, between three and thirty words.
+- Between three and thirty words, one to three sentences, except that an everyday, expressive or narrative prompt may \
+be a short connected passage of three or four sentences from one imagined moment (up to seventy-five words): that is \
+how people really talk, and it is preferred to isolated lines.
 - Spell numbers out as words ("twenty-three", never "23") and avoid abbreviations, symbols and initialisms.
 - Avoid rare proper names: a speech recogniser checks each reading against the text.
 - No quotation marks around the whole prompt, no stage directions inside the text.
@@ -82,7 +89,9 @@ that could be read as personal is written about an invented person in an everyda
 Categories (each prompt is in one):
 - everyday: something a person says in passing, as speech and not prose: fragments, contractions, weak forms, a \
 self-correction, a hesitation. style is "neutral" and the cue fields are null.
-- expressive: a line someone would really say in a situation that calls for the style. cue names the feeling in a few \
+- expressive: a passage or line someone would really say in a situation that calls for the style, ideally a passage \
+whose feeling moves: style is the feeling it starts in and arc_to the feeling it ends in, as one or two plain words \
+("resigned", "playfully encouraging"), null if it stays in one feeling. cue names the feeling in a few \
 plain words; scenario is two short sentences saying when, to whom and why ("A friend has just told you their results \
 came back clear."); intensity is 0.3 (subtle), 0.6 (moderate) or 0.9 (strong). A stance (sarcastic, sympathetic, \
 reassuring) only makes sense with its scenario. Never exaggerated.
@@ -121,6 +130,7 @@ SCHEMA: dict[str, Any] = {
                     "emphasis": _nullable("string"),
                     "delivery": _nullable("string"),
                     "contrast": _nullable("string"),
+                    "arc_to": _nullable("string"),
                 },
                 "required": [
                     "text",
@@ -132,6 +142,7 @@ SCHEMA: dict[str, Any] = {
                     "emphasis",
                     "delivery",
                     "contrast",
+                    "arc_to",
                 ],
                 "additionalProperties": False,
             },
@@ -211,6 +222,7 @@ class Candidate:
     emphasis: str | None
     delivery: str | None
     contrast: str | None
+    arc_to: str | None = None
 
     @property
     def kind(self) -> str:
@@ -233,7 +245,9 @@ def check(item: object) -> Candidate | None:
         return None  # a category that is not a string (a list, an object) is dropped, not hashed: one bad item must not end the batch
     text = " ".join(text.split()).strip('"“”')
     n = len(coverage.words(text))
-    if not MIN_WORDS <= n <= MAX_WORDS or len(text) > MAX_CHARS or any(c.isdigit() for c in text):
+    passage = category in PASSAGE_CATEGORIES
+    top, chars = (MAX_PASSAGE_WORDS, MAX_PASSAGE_CHARS) if passage else (MAX_WORDS, MAX_CHARS)
+    if not MIN_WORDS <= n <= top or len(text) > chars or any(c.isdigit() for c in text):
         return None  # digits: a recogniser writes "23" or "twenty-three" at will, and the check would fail either way
     scenario = _clean(fields.get("scenario"), MAX_SCENARIO)
     if category == "expressive" and scenario is None:
@@ -254,6 +268,7 @@ def check(item: object) -> Candidate | None:
         emphasis=emphasis,
         delivery=_clean(fields.get("delivery"), MAX_DELIVERY),
         contrast=contrast or None,
+        arc_to=_clean(fields.get("arc_to"), MAX_ARC),
     )
 
 
@@ -337,6 +352,7 @@ def write(db: Session, count: int = DEFAULT_COUNT) -> Written:
                 writer=made.model,
                 category=c.category,
                 contrast=c.contrast,
+                arc_to=c.arc_to,
                 intensity=c.intensity,
                 scenario=c.scenario,
                 emphasis=c.emphasis,

@@ -4,37 +4,43 @@ from stratavoice import curriculum
 def test_the_starter_curriculum_is_balanced_and_its_keys_are_stable_and_unique():
     keys = [s.key for s in curriculum.STARTER]
     assert len(keys) == len(set(keys))
-    assert {s.kind for s in curriculum.STARTER} == set(curriculum.KINDS)
-    # The groups come in the order they are asked for: the speaker's own voice first, the held-out set last.
-    assert [s.kind for s in curriculum.STARTER] == sorted(
-        (s.kind for s in curriculum.STARTER), key=curriculum.KINDS.index
-    )
-    assert {s.partition for s in curriculum.STARTER if s.kind == "evaluation"} == {"eval"}
+    rest = [s for s in curriculum.STARTER if s.block != curriculum.REFERENCE]
+    assert {s.kind for s in rest} == set(curriculum.KINDS)
+    # Stage 1 is first of all; after it the groups come in the order they are asked for: the speaker's own voice first,
+    # the held-out set last.
+    assert [s.key for s in curriculum.STARTER[: len(curriculum.STAGE_ONE)]] == [s.key for s in curriculum.STAGE_ONE]
+    assert [s.kind for s in rest] == sorted((s.kind for s in rest), key=curriculum.KINDS.index)
+    assert {s.partition for s in rest if s.kind == "evaluation"} == {"eval"}
     assert {s.partition for s in curriculum.STARTER if s.kind != "evaluation"} == {"train"}
     assert all(s.cue for s in curriculum.EXPRESSIVE)  # an expressive prompt always says how
     assert all(len(s.text) <= 600 and len(s.cue or "") <= 200 and len(s.key) <= 60 for s in curriculum.STARTER)
 
 
-def test_the_reference_bank_has_six_deliveries_each_at_two_intensities_in_a_group_of_its_own():
-    pairs = curriculum.REFERENCE_EXPRESSIVE
-    assert len(pairs) == 12
-    assert {s.block for s in pairs} == {curriculum.REFERENCE}
-    groups: dict[str, list[curriculum.Seed]] = {}
-    for s in pairs:
-        groups.setdefault(s.contrast or "", []).append(s)
-    assert len(groups) == 6
-    for members in groups.values():
-        a, b = members
-        assert a.text == b.text  # the same words and situation
-        assert a.scenario == b.scenario
-        assert (a.intensity, b.intensity) == (curriculum.SUBTLE, curriculum.STRONG)
-        assert a.style in curriculum.STYLES
-        assert a.style == b.style
-        assert a.cue
-        assert b.cue
-        assert a.cue != b.cue
-        assert a.scenario  # every expressive card says when, to whom and why
-        assert a.partition == "train"  # reference lines are not scored ground truth, nor held out
-    assert {curriculum.style(s) for s in pairs} >= {"sarcastic", "sympathetic", "whispered", "annoyed"}
+def test_stage_one_is_about_five_minutes_of_passages_asked_before_anything_else():
+    seeds = curriculum.STAGE_ONE
+    assert {s.block for s in seeds} == {curriculum.REFERENCE}
+    assert {s.partition for s in seeds} == {"train"}  # reference audio: not held out, and not scored ground truth
+    words = sum(len(s.text.split()) for s in seeds)
+    assert 650 <= words <= 850  # about five minutes at a reading pace, with pauses
+    positions = [s.position for s in seeds]
+    assert positions == sorted(positions)  # in the order written: reading, conversation, short lines, then the arcs
+    assert all(p is not None and p < 0 for p in positions)
+    assert not any(c.isdigit() for s in seeds for c in s.text)  # a recogniser may write a digit either way
+    arcs = [s for s in seeds if s.arc_to]
+    assert len(arcs) >= 8
+    for s in arcs:
+        assert s.style in curriculum.STYLES
+        assert s.style != "neutral"
+        assert s.cue
+        assert s.scenario  # the situation comes first: an arc is lived, not acted out from a label
+        assert s.intensity in (curriculum.SUBTLE, curriculum.MODERATE, curriculum.STRONG)
+        assert len(s.arc_to or "") <= 40
+    reading = [s for s in seeds if s.kind == curriculum.READING]
+    assert len(reading) >= 3
+    assert all(s.cue is None and s.style is None for s in reading)  # plain: the uncoached baseline
+    groups = [s for s in seeds if s.contrast == "s1-focus-money"]
+    assert len({s.text for s in groups}) == 1  # the same words, the stress moved
+    assert all(s.emphasis and s.emphasis in s.text for s in groups)
+    assert len({s.emphasis for s in groups}) == len(groups) == 3
     assert set(curriculum.STANCES) <= set(curriculum.STYLES)
-    assert all(len(s.scenario or "") <= 300 for s in pairs)
+    assert all(len(s.scenario or "") <= 300 for s in seeds)

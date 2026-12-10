@@ -128,7 +128,7 @@ def test_settings_roundtrip_and_server_main(client: TestClient, monkeypatch: pyt
 
 def test_a_take_is_judged_as_it_is_kept_and_can_be_judged_again(client: TestClient, models: FakeModels):
     client.put("/api/settings", json={"consented_on": "2026-11-24"})
-    prompt = next(p for p in client.get("/api/prompts").json() if p["kind"] == "phonetic")
+    prompt = next(p for p in client.get("/api/prompts").json() if p["key"] == "s1-line-01")  # in the first ten
     kept = client.post(f"/api/prompts/{prompt['id']}/takes", content=speech(), headers=WAV).json()
     assert (kept["verdict"], kept["problems"]) == ("unchecked", [])  # strata-models is down: kept, not refused
 

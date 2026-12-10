@@ -997,6 +997,17 @@
    "PromptOut": {
     "description": "A prompt with how far it has got: how many takes, and whether it was skipped.",
     "properties": {
+     "arc_to": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Arc To"
+     },
      "block": {
       "anyOf": [
        {
@@ -1170,7 +1181,8 @@
      "scenario",
      "emphasis",
      "delivery",
-     "origin"
+     "origin",
+     "arc_to"
     ],
     "title": "PromptOut",
     "type": "object"

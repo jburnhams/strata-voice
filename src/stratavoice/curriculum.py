@@ -27,7 +27,7 @@ record (`intensity`, `scenario`, `emphasis`, `delivery`; the affect or stance is
 licence of public-domain text, or the writer and date of generated text). The cue is shown to the speaker and never
 spoken; a line with no cue is the uncoached baseline."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 
 @dataclass(frozen=True)
@@ -46,6 +46,8 @@ class Seed:
     emphasis: str | None = None
     delivery: str | None = None
     origin: str | None = None
+    arc_to: str | None = None  # the feeling a passage ends in, when it moves (`style` is where it starts)
+    position: int | None = None  # a fixed place in the queue (stage 1 comes first); None: after the last one
 
 
 KINDS = ("phonetic", "prosodic", "expressive", "evaluation")
@@ -186,75 +188,262 @@ EVALUATION = [
 ]
 
 
-def _expressive_pair(name: str, style_: str, feeling: str, scenario: str, text: str) -> list[Seed]:
-    """One line at two intensities for the reference bank: the same words and scenario, a subtle and a strong delivery,
-    a contrast group of their own so the pair stays together."""
-    return [
+#: Stage 1 (Jonathan, 2026-12-10): the first five minutes recorded, before anything else is asked. Zero-shot cloning
+#: models need seconds of reference, not half an hour, so these are recorded first and the models tested on them
+#: before more is recorded. About 800 words, three parts, each a set of short connected passages (running speech has
+#: the pacing and carry-over that isolated lines lack): neutral reading, conversation, and expressive passages that each
+#: move from one feeling to another (`style` is where it starts, `arc_to` where it ends). The text is written for this
+#: app; the speaker edits it before it is recorded. It is `reference` audio (conditions a model; not scored ground truth).
+STAGE_ONE_BASE = -1000  # asked before every other prompt, in the order below, whatever the database already holds
+
+
+def _stage_one(parts: list[Seed]) -> list[Seed]:
+    return [replace(s, position=STAGE_ONE_BASE + n, block=REFERENCE, partition="train") for n, s in enumerate(parts)]
+
+
+STAGE_ONE: list[Seed] = _stage_one(
+    [
         Seed(
-            f"ref-{name}-{level}",
+            "s1-read-01",
+            READING,
+            "The village sits at the end of a narrow valley, where a stream runs down from the hills and under an old "
+            "stone bridge. In the morning the mist lies low over the fields, and by noon it has usually cleared. Most of "
+            "the houses are built from the same grey stone, with slate roofs and small, deep windows.",
+            None,
+            category="narrative",
+            origin="written for this app, 2026-12-10",
+        ),
+        Seed(
+            "s1-read-02",
+            READING,
+            "Making bread is mostly a matter of patience. You mix the flour, water, salt and yeast, knead the dough until "
+            "it feels smooth, and then leave it somewhere warm to rise. After an hour or so it should have doubled in "
+            "size. Shape it gently, let it rest again, and bake it in a hot oven until the crust is golden.",
+            None,
+            category="narrative",
+            origin="written for this app, 2026-12-10",
+        ),
+        Seed(
+            "s1-read-03",
+            READING,
+            "The library opens at nine on weekdays and closes at five, except on Thursdays, when it stays open until "
+            "eight. Members can borrow up to ten books at a time for three weeks. There is a quiet reading room on the "
+            "first floor, and a small café near the entrance that serves tea, coffee and sandwiches.",
+            None,
+            category="narrative",
+            origin="written for this app, 2026-12-10",
+        ),
+        Seed(
+            "s1-chat-01",
+            "conversational",
+            "Right, so the plan for Saturday is to get the early train, which gets us in just before ten. We can drop the "
+            "bags at the hotel, find some lunch, and then walk along the river if the weather holds. If it rains, there's "
+            "a museum round the corner that I've heard is quite good.",
+            None,
+            category="everyday",
+            scenario="Telling a friend the plan for a day out.",
+            origin="written for this app, 2026-12-10",
+        ),
+        Seed(
+            "s1-chat-02",
+            "conversational",
+            "I'm not sure whether I'd go back to that place. The food was fine, nothing special, but the service was slow "
+            "and they got our order wrong twice. Still, the dessert was lovely, so maybe it's worth another try on a "
+            "quieter night.",
+            None,
+            category="everyday",
+            scenario="Telling a friend what you thought of a restaurant.",
+            origin="written for this app, 2026-12-10",
+        ),
+        Seed(
+            "s1-chat-03",
+            "conversational",
+            "Could you do me a favour? I've left my keys at the office, and I won't be back until after six. If you're "
+            "home before then, could you leave the spare under the plant pot by the door? I'll owe you a coffee.",
+            None,
+            category="everyday",
+            scenario="Asking a neighbour for a small favour.",
+            origin="written for this app, 2026-12-10",
+        ),
+        *[
+            Seed(
+                f"s1-line-{n:02d}",
+                "conversational",
+                text,
+                None,
+                category="everyday",
+                origin="written for this app, 2026-12-10",
+            )
+            for n, text in enumerate(
+                [
+                    "So, what I was going to say is, we could just get a takeaway and watch something.",
+                    "Honestly? I think the first draft was better than the second one.",
+                    "Sorry, I lost my place. Where were we with the forms?",
+                    "Hang on, let me find the keys. They're usually in the bowl.",
+                    "Yeah, no, that makes sense. I'd probably do the same.",
+                    "Mm, that's a good point, though I'm not sure I'd agree.",
+                ],
+                start=1,
+            )
+        ],
+        *[
+            Seed(
+                f"s1-focus-{word}",
+                "prosodic",
+                "I didn't say he stole the money.",
+                f"stress on {word}: {meaning}",
+                category="contrastive",
+                contrast="s1-focus-money",
+                emphasis=word,
+                scenario=scenario,
+                origin="written for this app, 2026-12-10",
+            )
+            for word, meaning, scenario in (
+                ("I", "someone else said it", "Someone has accused you of saying it; you did not."),
+                ("stole", "you said something else about him", "You said he borrowed it, not that he stole it."),
+                ("money", "he took something else", "You said he took the keys, not the money."),
+            )
+        ],
+        Seed(
+            "s1-ask-01",
+            "prosodic",
+            "You're coming tonight.",
+            "a flat statement, sure of it",
+            category="contrastive",
+            contrast="s1-ask-tonight",
+        ),
+        Seed(
+            "s1-ask-02",
+            "prosodic",
+            "You're coming tonight.",
+            "a question, checking",
+            category="contrastive",
+            contrast="s1-ask-tonight",
+        ),
+        Seed(
+            "s1-arc-01",
             "expressive",
-            text,
-            f"{feeling}, {level}",
-            style=style_,
+            "I spent most of Sunday trying to fix it. Naturally, the problem turned out to be something completely "
+            "unrelated to what I'd been investigating. Still, at least it works now.",
+            "frustration, then resignation",
+            style="annoyed",
+            arc_to="resigned",
             category="expressive",
-            block=REFERENCE,
-            contrast=f"ref-{name}",
-            intensity=strength,
-            scenario=scenario,
-        )
-        for level, strength in (("subtle", SUBTLE), ("strong", STRONG))
+            intensity=MODERATE,
+            scenario="You are telling a friend how your weekend went, after losing most of Sunday to a stubborn fault.",
+            origin="written for this app, 2026-12-10",
+        ),
+        Seed(
+            "s1-arc-02",
+            "expressive",
+            "What's interesting about this is that you'd expect the opposite to happen. The harder you push, the less "
+            "efficient the system becomes. There must be a point somewhere in the middle where it works best.",
+            "curiosity, then explaining",
+            style="interested",
+            arc_to="explaining",
+            category="expressive",
+            intensity=MODERATE,
+            scenario="You are working something out aloud with a colleague, and it starts to make sense as you talk.",
+            origin="written for this app, 2026-12-10",
+        ),
+        Seed(
+            "s1-arc-03",
+            "expressive",
+            "That's actually really good. Did you do all of that yourself? Go on, show me how you did it. I reckon you "
+            "could make an even bigger one.",
+            "affection, then playful encouragement",
+            style="affectionate",
+            arc_to="playfully encouraging",
+            category="expressive",
+            intensity=MODERATE,
+            scenario="Someone close to you has just shown you something they built, and they are shy about it.",
+            origin="written for this app, 2026-12-10",
+        ),
+        Seed(
+            "s1-arc-04",
+            "expressive",
+            "I'd been checking my phone all evening. Nothing, not even a read receipt, and you know how she drives in the "
+            "rain. And then, finally, a message: home safe, kettle on. I could have cried, honestly.",
+            "worry, then relief",
+            style="worried",
+            arc_to="relieved",
+            category="expressive",
+            intensity=STRONG,
+            scenario="You are telling your partner how the evening went while you waited for your sister to get home in bad weather.",
+            origin="written for this app, 2026-12-10",
+        ),
+        Seed(
+            "s1-arc-05",
+            "expressive",
+            "You should have seen him this morning. He carried that enormous stick all the way down the lane, got it "
+            "stuck in the gate, and looked at me as if I'd done it on purpose. Daft dog. I wouldn't swap him for "
+            "anything.",
+            "amusement, then fondness",
+            style="amused",
+            arc_to="fond",
+            category="expressive",
+            intensity=MODERATE,
+            scenario="You are telling a neighbour about your dog's walk, laughing at first, and softening by the end.",
+            origin="written for this app, 2026-12-10",
+        ),
+        Seed(
+            "s1-arc-06",
+            "expressive",
+            "Oh, wonderful, you've moved the sofa again. Very subtle. No, honestly, it looks so much better there. I'd "
+            "never have thought of it. Thank you for doing that.",
+            "sarcasm, then sincerity",
+            style="sarcastic",
+            arc_to="sincere",
+            category="expressive",
+            intensity=MODERATE,
+            scenario="Your flatmate has rearranged the living room while you were out; you tease them, then mean it.",
+            origin="written for this app, 2026-12-10",
+        ),
+        Seed(
+            "s1-arc-07",
+            "expressive",
+            "They told me the job had gone to someone else. I'll admit it stung, I'd put a lot into that interview. But "
+            "the more I think about it, the more I realise how much I learned. There'll be another one, and next time I'll "
+            "be ready.",
+            "disappointment, then hope",
+            style="disappointed",
+            arc_to="hopeful",
+            category="expressive",
+            intensity=MODERATE,
+            scenario="You are telling a close friend about a job you did not get, once the first sting has passed.",
+            origin="written for this app, 2026-12-10",
+        ),
+        Seed(
+            "s1-arc-08",
+            "expressive",
+            "Come here, you're shivering. Put the blanket round you and sit by the fire for a bit. The cold will pass, "
+            "I promise.",
+            "tenderness, then calm reassurance",
+            style="affectionate",
+            arc_to="reassuring",
+            category="expressive",
+            intensity=MODERATE,
+            scenario="Someone has come in cold and wet and needs looking after.",
+            origin="written for this app, 2026-12-10",
+        ),
+        Seed(
+            "s1-arc-09",
+            "expressive",
+            "Right, the plan is that we drive up on Friday and get there for lunch! Mind you, the roads might be busy, so "
+            "we should leave early and not dawdle.",
+            "excitement, then gentle caution",
+            style="excited",
+            arc_to="cautious",
+            category="expressive",
+            intensity=MODERATE,
+            scenario="You are planning a trip with someone who is keen but a little careless.",
+            origin="written for this app, 2026-12-10",
+        ),
     ]
+)
 
 
-#: The reference bank's expressive block (about two minutes): six deliveries, each a line at two intensities. The lines
-#: are written for this app; the scenario says when, to whom and why, and is read, not spoken.
-REFERENCE_EXPRESSIVE = [
-    *_expressive_pair(
-        "happy",
-        "happy",
-        "delighted",
-        "A friend has just told you their test results came back clear.",
-        "That's the best news I've had all week.",
-    ),
-    *_expressive_pair(
-        "sad",
-        "sad",
-        "sad",
-        "A neighbour you liked has told you they are moving away.",
-        "I'll really miss having you next door.",
-    ),
-    *_expressive_pair(
-        "annoyed",
-        "annoyed",
-        "irritated",
-        "The bins have blocked your drive for the third time this week.",
-        "That's the third time this week they've blocked the drive.",
-    ),
-    *_expressive_pair(
-        "sympathetic",
-        "sympathetic",
-        "sympathetic",
-        "A colleague says they were up all night with a poorly child.",
-        "That sounds exhausting. Do you want to sit down for a minute?",
-    ),
-    *_expressive_pair(
-        "sarcastic",
-        "sarcastic",
-        "sarcastic",
-        "The train is cancelled for the second time and you have already missed the meeting.",
-        "Oh, brilliant. That's exactly what I needed.",
-    ),
-    *_expressive_pair(
-        "whispered",
-        "whispered",
-        "whispered",
-        "Someone is asleep on the sofa and you need to tell your partner dinner is ready.",
-        "Dinner's ready, but don't wake him up.",
-    ),
-]
-
-
-STARTER: list[Seed] = [*PHONETIC, *PROSODIC, *EXPRESSIVE, *REFERENCE_EXPRESSIVE, *EVALUATION]
+STARTER: list[Seed] = [*STAGE_ONE, *PHONETIC, *PROSODIC, *EXPRESSIVE, *EVALUATION]
 
 
 def style(seed: Seed) -> str:

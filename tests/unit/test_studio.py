@@ -42,15 +42,15 @@ def test_the_queue_moves_on_past_recorded_and_skipped_prompts(db_session: Sessio
     studio.add_take(db_session, first.queue[0].id, sine_wav(1.0), device="USB mic")
     second = studio.next_prompt(db_session)
     assert second is not None
-    assert second.key == "phon-02"
+    assert second.key == curriculum.STARTER[1].key
     assert studio.skip(db_session, second.id).skipped
     third = studio.next_prompt(db_session)
     assert third is not None
-    assert third.key == "phon-03"
+    assert third.key == curriculum.STARTER[2].key
     assert not studio.skip(db_session, second.id, skipped=False).skipped
     back = studio.next_prompt(db_session)
     assert back is not None
-    assert back.key == "phon-02"  # put back: in its place again
+    assert back.key == curriculum.STARTER[1].key  # put back: in its place again
 
     studio.add_take(db_session, first.queue[0].id, sine_wav(2.0))  # a retry: another take of the same prompt
     p = studio.progress(db_session)
@@ -166,8 +166,8 @@ def test_takes_are_paged_newest_first_and_removed_with_their_files(db_session: S
 
 def test_the_manifest_has_one_record_per_prompt_its_newest_take(db_session: Session, consented: None):
     listed = studio.prompts(db_session)
-    first, phon = listed[0], listed[3]
-    expr = next(p for p in listed if p.kind == "expressive")
+    by_key = {p.key: p for p in listed}
+    first, phon, expr = by_key["phon-01"], by_key["phon-04"], by_key["expr-01"]
     studio.add_take(db_session, phon.id, sine_wav(0.5))
     newest = sine_wav(1.0, hz=330)
     retry = studio.add_take(db_session, phon.id, newest, device="Desk mic")
@@ -224,6 +224,7 @@ def test_the_manifest_has_one_record_per_prompt_its_newest_take(db_session: Sess
     assert expr_rec["requested_cue"] == {
         "affect": "excited",
         "stance": None,
+        "arc_to": None,
         "intensity": None,
         "scenario": None,
         "emphasis": None,
@@ -278,29 +279,37 @@ def test_the_queue_is_paged_by_a_cursor_that_survives_takes_leaving_it(db_sessio
         studio.queue_page(db_session, after="soon")
 
 
-def test_a_reference_line_carries_its_cue_record_into_the_manifest(db_session: Session, consented: None):
-    """The scenario card: a stance (sarcasm) comes with its situation and intensity, kept apart from the words."""
+def test_a_passage_carries_its_arc_and_cue_record_into_the_manifest(db_session: Session, consented: None):
+    """The scenario card: a stance (sarcasm) that ends in sincerity, with its situation, kept apart from the words."""
     listed = studio.prompts(db_session)
-    strong = next(p for p in listed if p.key == "ref-sarcastic-strong")
-    assert (strong.block, strong.category, strong.contrast, strong.intensity) == (
-        "reference",
-        "expressive",
-        "ref-sarcastic",
-        0.9,
-    )
-    assert strong.scenario is not None
-    assert strong.cue == "sarcastic, strong"
-    studio.add_take(db_session, strong.id, sine_wav(0.5))
+    arc = next(p for p in listed if p.key == "s1-arc-06")
+    assert (arc.block, arc.category, arc.intensity, arc.arc_to) == ("reference", "expressive", 0.6, "sincere")
+    assert arc.scenario is not None
+    assert arc.cue == "sarcasm, then sincerity"
+    studio.add_take(db_session, arc.id, sine_wav(0.5))
     (record,) = studio.manifest(db_session)
     assert record["elicitation"]["mode"] == "scenario_card"
     assert record["requested_cue"] == {
         "affect": None,
         "stance": "sarcastic",  # a stance, not a feeling
-        "intensity": 0.9,
-        "scenario": strong.scenario,
+        "arc_to": "sincere",
+        "intensity": 0.6,
+        "scenario": arc.scenario,
         "emphasis": None,
         "delivery": None,
-        "label": "sarcastic, strong",
+        "label": "sarcasm, then sincerity",
     }
     assert record["prompt"]["block"] == "reference"
-    assert record["prompt"]["contrast"] == "ref-sarcastic"
+
+
+def test_stage_one_is_asked_first_even_where_the_other_starter_prompts_were_seeded_before_it(db_session: Session):
+    studio.seed(db_session)
+    first_keys = [p.key for p in studio.queue_page(db_session, limit=len(curriculum.STAGE_ONE)).items]
+    assert first_keys == [s.key for s in curriculum.STAGE_ONE]
+    # A database that was seeded before stage 1 existed: its rows are the later ones, and stage 1 is put in front.
+    for p in db_session.scalars(select(Prompt).where(Prompt.block == curriculum.REFERENCE)):
+        db_session.delete(p)
+    db_session.commit()
+    assert studio.seed(db_session) == len(curriculum.STAGE_ONE)
+    first = studio.queue_page(db_session, limit=len(curriculum.STAGE_ONE)).items
+    assert [p.key for p in first] == [s.key for s in curriculum.STAGE_ONE]

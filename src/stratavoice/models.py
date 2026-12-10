@@ -110,6 +110,8 @@ class Prompt(Base):
     emphasis: Mapped[str | None] = mapped_column(String(100), default=None)
     delivery: Mapped[str | None] = mapped_column(String(100), default=None)
     origin: Mapped[str | None] = mapped_column(String(300), default=None)
+    # A passage that moves from one feeling to another (2026-12-10): `style` is where it starts, `arc_to` where it ends.
+    arc_to: Mapped[str | None] = mapped_column(String(40), default=None)
 
 
 class Take(Base):

@@ -216,3 +216,31 @@ def test_a_contrast_group_may_repeat_its_words_with_another_emphasis(db_session:
         ("stress 'she'", "she", "focus-told-stole"),
         ("stress 'tomorrow'", None, "focus-told-stole"),  # a stressed word the text lacks is dropped, not kept wrong
     }
+
+
+def test_an_expressive_passage_keeps_its_arc_and_a_long_accent_line_is_still_too_long(
+    db_session: Session, up: FakeModels
+):
+    """Connected passages (Jonathan, 2026-12-10): everyday, expressive and narrative text may run to a few sentences."""
+    studio.seed(db_session)
+    passage = (
+        "I'd been waiting by the window all evening, watching the rain and checking my phone. Nothing came. Then, at "
+        "last, a message: home safe, kettle on. I could have cried, honestly."
+    )
+    up.results["write"] = offer(
+        candidate(
+            passage,
+            "expressive",
+            "worried",
+            "worry, then relief",
+            intensity=0.55,
+            scenario="You are telling your partner how the evening went.",
+            arc_to="  relieved ",
+        ),
+        candidate(" ".join(["word"] * 40), "accent"),  # an accent line stays short
+        candidate(" ".join(["word"] * 80), "everyday"),  # and a passage has a limit too
+    )
+    done = writer.write(db_session, 3)
+    assert (done.offered, done.added) == (3, 1)
+    (row,) = (r for r in _generated(db_session) if r.text == passage)
+    assert (row.style, row.arc_to, row.intensity) == ("worried", "relieved", 0.6)

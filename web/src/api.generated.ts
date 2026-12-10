@@ -1032,6 +1032,8 @@ export interface components {
          * @description A prompt with how far it has got: how many takes, and whether it was skipped.
          */
         PromptOut: {
+            /** Arc To */
+            arc_to: string | null;
             /** Block */
             block: string | null;
             /** Category */

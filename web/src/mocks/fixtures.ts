@@ -50,6 +50,7 @@ export const initialPrompts: Prompt[] = seeds.map(([key, kind, text, cue, partit
   emphasis: null,
   delivery: null,
   origin: null,
+  arc_to: null,
 }))
 
 /** What a batch from the prompt writer comes back as (`POST /api/prompts/write`). */

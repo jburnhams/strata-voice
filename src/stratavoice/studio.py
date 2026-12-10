@@ -74,6 +74,7 @@ class PromptOut(ApiModel):
     emphasis: str | None = None
     delivery: str | None = None
     origin: str | None = None
+    arc_to: str | None = None
 
 
 class TakeOut(ApiModel):
@@ -143,14 +144,15 @@ def seed(db: Session) -> int:
             p.skipped = _now()
             retired = True
     have = set(db.scalars(select(Prompt.key)))
-    position = (
-        db.scalar(select(func.max(Prompt.position)).where(Prompt.position < coverage.GENERATED_BASE)) or 0
-    )  # after the starter set and any passages (passages.py), before the generated prompts (rank() places those)
+    position = max(
+        db.scalar(select(func.max(Prompt.position)).where(Prompt.position < coverage.GENERATED_BASE)) or 0, 0
+    )  # (stage 1 sits below zero) after the starter set and any passages (passages.py), before the generated prompts (rank() places those)
     added = 0
     for s in curriculum.STARTER:
         if s.key in have:
             continue
-        position += 1
+        if s.position is None:
+            position += 1
         added += 1
         db.add(
             Prompt(
@@ -160,7 +162,7 @@ def seed(db: Session) -> int:
                 cue=s.cue,
                 partition=s.partition,
                 source="starter",
-                position=position,
+                position=position if s.position is None else s.position,
                 created=_now(),
                 style=curriculum.style(s),
                 phonemes=phonemes.ipa_or_none(s.text),
@@ -172,6 +174,7 @@ def seed(db: Session) -> int:
                 emphasis=s.emphasis,
                 delivery=s.delivery,
                 origin=s.origin,
+                arc_to=s.arc_to,
             )
         )
     if added or retired:
@@ -225,6 +228,7 @@ def _prompt_out(p: Prompt, takes: int) -> PromptOut:
         emphasis=p.emphasis,
         delivery=p.delivery,
         origin=p.origin,
+        arc_to=p.arc_to,
     )
 
 
@@ -461,12 +465,13 @@ def _cue_record(p: Prompt) -> dict[str, Any] | None:
     """The delivery a prompt asked for, as the protocol's record: an affect or a stance (a stance is one of
     curriculum.STANCES, which a scenario makes real), its intensity, the situation, the stressed word and the delivery.
     None for a plain line, the uncoached baseline."""
-    if not (p.scenario or p.emphasis or p.delivery or p.intensity is not None or p.cue):
+    if not (p.scenario or p.emphasis or p.delivery or p.arc_to or p.intensity is not None or p.cue):
         return None
     stance = p.style if p.style in curriculum.STANCES else None
     return {
         "affect": None if stance or p.style in (None, "neutral") else p.style,
         "stance": stance,
+        "arc_to": p.arc_to,
         "intensity": p.intensity,
         "scenario": p.scenario,
         "emphasis": p.emphasis,

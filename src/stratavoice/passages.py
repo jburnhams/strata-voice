@@ -97,8 +97,8 @@ def add(db: Session, text: str, origin: str, words: int = DEFAULT_WORDS) -> Adde
         raise ValueError(f"Ask for at least {MIN_RUN_WORDS} words.")
     have = set(db.scalars(select(Prompt.key)))
     said = {" ".join(t.casefold().split()) for t in db.scalars(select(Prompt.text))}
-    position = (
-        db.scalar(select(func.max(Prompt.position)).where(Prompt.position < coverage.GENERATED_BASE)) or 0
+    position = max(
+        db.scalar(select(func.max(Prompt.position)).where(Prompt.position < coverage.GENERATED_BASE)) or 0, 0
     )  # after the starter set, before every generated prompt (rank() places those from GENERATED_BASE)
     prompts = total = left_out = 0
     for run in runs(text):
