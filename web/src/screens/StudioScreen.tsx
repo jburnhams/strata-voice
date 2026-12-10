@@ -287,6 +287,8 @@ function PromptCard({
           {prompt.text}
         </h2>
         {prompt.cue && <p className="type-body text-muted-foreground">Say it: {prompt.cue}</p>}
+        {prompt.emphasis && <p className="type-body text-muted-foreground">Stress: {prompt.emphasis}</p>}
+        {prompt.delivery && <p className="type-body text-muted-foreground">Delivery: {prompt.delivery}</p>}
       </div>
 
       {recorder.state.phase === 'recording' && (

@@ -311,6 +311,8 @@ function HandsFree({ studio, said, setSaid }: { studio: Studio; said: Said[]; se
                   {current.text}
                 </h2>
                 {current.cue && <p className="type-body text-muted-foreground">Say it: {current.cue}</p>}
+                {current.emphasis && <p className="type-body text-muted-foreground">Stress: {current.emphasis}</p>}
+                {current.delivery && <p className="type-body text-muted-foreground">Delivery: {current.delivery}</p>}
               </div>
             ) : (
               <h2 id="now" className="type-heading text-muted-foreground">

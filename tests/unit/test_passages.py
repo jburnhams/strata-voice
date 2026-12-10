@@ -79,9 +79,25 @@ def test_importing_again_adds_nothing_and_the_words_are_a_target(db_session: Ses
     assert (again.prompts, again.words) == (0, 0)
     assert again.left_out >= everything.prompts  # each run was already a prompt
     assert len(_added(db_session)) == everything.prompts
-    studio.seed(db_session)  # starter seeding after a passage must not reuse its positions
+    # a starter prompt seeded after a passage must come after it, not reuse its position: drop a middle one, then seed
+    middle = db_session.scalars(select(Prompt).where(Prompt.key == "phon-05")).one()
+    db_session.delete(middle)
+    db_session.commit()
+    assert studio.seed(db_session) == 1
+    back = db_session.scalars(select(Prompt).where(Prompt.key == "phon-05")).one()
+    assert back.position > max(p.position for p in _added(db_session))
     positions = [p.position for p in db_session.scalars(select(Prompt))]
     assert len(positions) == len(set(positions))
+
+
+def test_a_run_repeated_in_another_case_within_one_text_is_added_once(db_session: Session):
+    studio.seed(db_session)
+    run = (
+        "The morning was grey and quiet, and the river moved slowly past the old stone bridge, "
+        "while nobody on the towpath said anything at all."
+    )
+    done = passages.add(db_session, f"{run}\n\n{run.upper()}\n\n{run}", ORIGIN, words=1000)
+    assert (done.prompts, done.left_out) == (1, 2)
 
 
 def test_a_text_must_say_where_it_is_from(db_session: Session):
@@ -91,6 +107,21 @@ def test_a_text_must_say_where_it_is_from(db_session: Session):
         passages.add(db_session, BOOK, ORIGIN, words=3)
     with pytest.raises(ValueError, match="300 characters"):
         passages.add(db_session, BOOK, "x" * 301)
+
+
+def test_the_command_says_what_went_wrong_in_a_sentence(
+    capsys: pytest.CaptureFixture[str], db_env: str, tmp_path: Path
+):
+    book = tmp_path / "book.txt"
+    book.write_text(BOOK, encoding="utf-8")
+    assert cli.main(["passages", str(tmp_path / "missing.txt"), "--origin", ORIGIN]) == 1
+    assert "could not add passages: " in capsys.readouterr().err
+    assert cli.main(["passages", str(book), "--origin", "  "]) == 1
+    assert "Say where the text is from" in capsys.readouterr().err
+    latin = tmp_path / "latin1.txt"
+    latin.write_bytes("caf\xe9".encode("latin-1"))
+    assert cli.main(["passages", str(latin), "--origin", ORIGIN]) == 1
+    assert "could not add passages: " in capsys.readouterr().err
 
 
 def test_the_command_adds_a_file(capsys: pytest.CaptureFixture[str], db_env: str, tmp_path: Path):

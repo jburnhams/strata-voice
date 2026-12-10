@@ -38,6 +38,15 @@ describe('Studio', () => {
     expect(screen.getByText('Say it: sarcastic, strong')).toBeInTheDocument()
   })
 
+  it('shows the stressed word and the delivery even when the prompt has no cue label', async () => {
+    mock.prompts[3] = { ...mock.prompts[3], cue: null, emphasis: 'brilliantly', delivery: 'slow, dry' }
+    openApp('/')
+    expect(await screen.findByRole('heading', { level: 2, name: fourth.text })).toBeInTheDocument()
+    expect(screen.getByText('Stress: brilliantly')).toBeInTheDocument()
+    expect(screen.getByText('Delivery: slow, dry')).toBeInTheDocument()
+    expect(screen.queryByText(/^Say it:/)).not.toBeInTheDocument()
+  })
+
   it('records a take, keeps it, plays it back, and moves on', async () => {
     const { user } = openApp('/')
     await user.click(await screen.findByRole('button', { name: 'Record' }))

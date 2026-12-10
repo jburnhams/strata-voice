@@ -45,10 +45,12 @@ describe('Hands-free', () => {
 
   it('shows the situation before the words when the next prompt has one', async () => {
     const scenario = 'Someone is asleep on the sofa and you need to tell your partner dinner is ready.'
-    mock.prompts[3] = { ...mock.prompts[3], scenario }
+    mock.prompts[3] = { ...mock.prompts[3], scenario, emphasis: 'dinner', delivery: 'low, close to the ear' }
     openApp('/hands-free', { microphone: reader(1) })
     expect(await screen.findByRole('heading', { level: 2, name: fourth.text })).toBeInTheDocument()
     expect(screen.getByText(`Situation: ${scenario}`)).toBeInTheDocument()
+    expect(screen.getByText('Stress: dinner')).toBeInTheDocument()
+    expect(screen.getByText('Delivery: low, close to the ear')).toBeInTheDocument()
   })
 
   it('puts a misread prompt back in the queue after the one being read, and keeps it anyway when asked', async () => {

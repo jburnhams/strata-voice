@@ -1,7 +1,7 @@
 """Public-domain text as reading prompts: the reference bank's neutral passage.
 
 The recording-text design (voice-research `voice-design/recording-text.md`, 2026-12-10) allows public-domain books in
-one place only: the reference bank, which conditions a model and is never scored. Everything scored is original text
+one place only: the reference bank, which conditions a model and is not part of the scored ground truth (each take is still judged for quality, as any take is). Everything scored is original text
 (curriculum.py, writer.py), because a teacher has probably heard a famous book read aloud and would score better for
 that. So this module brings a text file in as `reading` prompts with `source` "public-domain" and `block` "reference",
 and refuses one that does not say where it is from: `origin` is the title, author, edition and licence, which the
@@ -105,9 +105,11 @@ def add(db: Session, text: str, origin: str, words: int = DEFAULT_WORDS) -> Adde
         if total >= words:
             break
         key = "pd-" + hashlib.sha256(run.encode()).hexdigest()[:12]
-        if not _fit(run) or key in have or " ".join(run.casefold().split()) in said:
+        same = " ".join(run.casefold().split())
+        if not _fit(run) or key in have or same in said:
             left_out += 1
             continue
+        said.add(same)  # a run repeated in this text in another case is a repeat too
         position += 1
         prompts += 1
         total += len(coverage.words(run))

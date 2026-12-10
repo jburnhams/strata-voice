@@ -87,6 +87,8 @@ def test_candidates_that_break_a_rule_or_repeat_are_dropped(db_session: Session,
         candidate("A fine sentence about the weather.", category="poetry"),  # not a category
         candidate("A line said with feeling, but no situation.", "expressive", "happy", "delighted"),  # no scenario
         {"text": 42, "category": "accent"},
+        {"text": "A sentence with a list for a category.", "category": ["accent"], "style": "neutral"},  # unhashable
+        {"text": "A sentence with an object for a category.", "category": {"a": 1}, "style": "neutral"},
         "not an object",
         candidate("A fine sentence about the weather.", style="ecstatic"),  # unknown style: neutral
         candidate("A fine sentence about the weather."),  # the same again
@@ -94,7 +96,7 @@ def test_candidates_that_break_a_rule_or_repeat_are_dropped(db_session: Session,
         candidate(starter.text.upper(), cue="a new cue"),  # a starter sentence again, in other case and cue
     )
     done = writer.write(db_session, 10)
-    assert (done.offered, done.added) == (11, 2)
+    assert (done.offered, done.added) == (13, 2)
     texts = {r.text: r for r in _generated(db_session)}
     assert texts["A fine sentence about the weather."].style == "neutral"
     assert texts["A quoted sentence about the garden."].cue is None

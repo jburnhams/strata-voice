@@ -21,7 +21,7 @@ gives each starter prompt its one.
 
 The recording-text design (voice-research `voice-design/recording-text.md`, 2026-12-10) adds what a line needs for the
 teacher-selection protocol, kept on the prompt apart from its words: a `category` (the protocol's challenge case
-types), a `block` (`reference` for audio that conditions a model and is never scored; ground-truth lines carry none
+types), a `block` (`reference` for audio that conditions a model and is not part of the scored ground truth (its takes are still judged for quality); ground-truth lines carry none
 until the split is frozen), a `contrast` group (lines that share words and differ in delivery stay in one split), a cue
 record (`intensity`, `scenario`, `emphasis`, `delivery`; the affect or stance is `style`) and an `origin` (the edition and
 licence of public-domain text, or the writer and date of generated text). The cue is shown to the speaker and never
@@ -56,7 +56,7 @@ READING = "reading"
 #: written yet: a digit is read back as words and a `[laugh]` is not in the prompt's words, so scoring needs to know
 #: both first.
 CATEGORIES = ("everyday", "expressive", "contrastive", "accent", "technical", "narrative", "normalisation", "vocal")
-#: `reference` audio conditions a model and is never scored; ground-truth lines get theirs when the split is frozen.
+#: `reference` audio conditions a model and is not scored ground truth; ground-truth lines get theirs when the split is frozen.
 REFERENCE = "reference"
 #: The protocol's three delivery strengths, as the intensity a cue carries.
 SUBTLE, MODERATE, STRONG = 0.3, 0.6, 0.9

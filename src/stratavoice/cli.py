@@ -182,11 +182,16 @@ def cmd_write(args: argparse.Namespace) -> int:
 
 
 def cmd_passages(args: argparse.Namespace) -> int:
-    with open(args.file, encoding="utf-8") as f:
-        text = f.read()
-    with db.session() as s:
-        studio.seed(s)
-        done = passages.add(s, text, args.origin, args.words)
+    # The expected mistakes (no such file, not UTF-8, no origin, too few words) are one sentence, not a traceback.
+    try:
+        with open(args.file, encoding="utf-8") as f:
+            text = f.read()
+        with db.session() as s:
+            studio.seed(s)
+            done = passages.add(s, text, args.origin, args.words)
+    except (OSError, UnicodeDecodeError, ValueError) as e:
+        print(f"  could not add passages: {e}", file=sys.stderr)
+        return 1
     print(f"  added {done.prompts} reference reading prompt(s), {done.words} words; {done.left_out} run(s) left out")
     return 0
 
@@ -501,7 +506,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     w.set_defaults(fn=cmd_write)
     ps = sub.add_parser(
         "passages",
-        help="add a public-domain text file as reference reading prompts (never scored); say where it is from",
+        help="add a public-domain text file as reference reading prompts (reference audio, not scored ground truth); say where it is from",
     )
     ps.add_argument("file", metavar="FILE", help="a UTF-8 text file (Project Gutenberg boilerplate is cut)")
     ps.add_argument("--origin", required=True, help="title, author, edition and licence of the text")

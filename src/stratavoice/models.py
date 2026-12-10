@@ -96,7 +96,7 @@ class Prompt(Base):
     writer: Mapped[str | None] = mapped_column(String(100), default=None)
     score: Mapped[float | None] = mapped_column(Float, default=None)
     # The recording-text design (curriculum.py, 2026-12-10). `category` is the protocol's challenge case type and `block`
-    # `reference` for audio that conditions a model and is never scored (None: a ground-truth line, until the split is
+    # `reference` for audio that conditions a model and is not scored ground truth (None: a ground-truth line, until the split is
     # frozen); `contrast` names a group of lines with the same words and different delivery, kept in one split. The
     # cue record is shown to the speaker and never spoken: how strongly (`intensity`, 0.3 subtle, 0.6 moderate, 0.9
     # strong), the situation (`scenario`), the word stressed (`emphasis`) and how (`delivery`: rate, a pause); the

@@ -229,8 +229,8 @@ def check(item: object) -> Candidate | None:
         return None
     fields: dict[str, Any] = item  # pyright: ignore[reportUnknownVariableType] - a JSON object from the model
     text, category, style = fields.get("text"), fields.get("category"), fields.get("style")
-    if not isinstance(text, str) or category not in SHARE:
-        return None
+    if not isinstance(text, str) or not isinstance(category, str) or category not in SHARE:
+        return None  # a category that is not a string (a list, an object) is dropped, not hashed: one bad item must not end the batch
     text = " ".join(text.split()).strip('"“”')
     n = len(coverage.words(text))
     if not MIN_WORDS <= n <= MAX_WORDS or len(text) > MAX_CHARS or any(c.isdigit() for c in text):
