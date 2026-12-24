@@ -1,5 +1,5 @@
 # The one job a PR waits for. Jobs queue for a runner far longer than they run, so everything a merge needs is in this
-# single Linux job, with parallel steps where the work is independent. Add checks as steps here, not as new jobs.
+# single Linux job, with the test suites one after another (side by side they ran past their timeouts). Add checks as steps here, not as new jobs.
 # Other platforms run apart, in extended.yml, which nothing waits for.
 name: CI
 
@@ -71,14 +71,18 @@ jobs:
           ls /usr/lib/postgresql/*/bin/initdb || (sudo apt-get update && sudo apt-get install -y postgresql)
           uv run --no-sync pytest tests/unit --pg -q
           uv run --no-sync pytest tests/integration -n auto --durations=10
-      - name: web checks and tests
+      - name: web lint and types
         working-directory: web
         run: |-
           npm run lint
           npm run typecheck
           npm run api-types:check
-          npm run test:coverage:gate -- --coverage.reporter=text --coverage.reporter=json-summary
-          npm run test:visual
+    # Not beside the Python tests: on a 4-core runner that pushed these past their timeouts.
+    - name: web tests
+      working-directory: web
+      run: |-
+        npm run test:coverage:gate -- --coverage.reporter=text --coverage.reporter=json-summary
+        npm run test:visual
     - name: web build
       working-directory: web
       run: npm run build

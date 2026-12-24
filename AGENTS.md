@@ -73,7 +73,7 @@ The app keeps its prompts and takes in a database (the audio itself is files und
 
 ## CI
 
-A PR waits for one job: `.github/workflows/ci.yml` (Linux, Python 3.13), with parallel steps; add checks there, not as new jobs. `extended.yml` runs other platforms, which nothing waits for; a failure there is still one to fix. `update-visual-baselines.yml` (manual) rewrites the visual baselines on the CI runner for a branch, which is how a Dependabot browser or icon bump gets new baselines. `.github/dependabot.yml` keeps uv, npm and Actions dependencies current, one grouped PR per ecosystem. CI installs with `uv sync --locked`, so a stale lockfile fails the build.
+A PR waits for one job: `.github/workflows/ci.yml` (Linux, Python 3.13), which runs the test suites one after another; add checks there, not as new jobs. `extended.yml` runs other platforms, which nothing waits for; a failure there is still one to fix. `update-visual-baselines.yml` (manual) rewrites the visual baselines on the CI runner for a branch, which is how a Dependabot browser or icon bump gets new baselines. `.github/dependabot.yml` keeps uv, npm and Actions dependencies current, one grouped PR per ecosystem. CI installs with `uv sync --locked`, so a stale lockfile fails the build.
 
 ## Before you say it is done
 
