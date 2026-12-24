@@ -2,6 +2,11 @@
 
 Newest first, grouped by day. One entry per change, in the same commit or PR as the change.
 
+## 2026-12-24: Python 3.13 or later
+
+- `requires-python`, `uv.lock` and the lint and type-check targets now say 3.13, the version CI and the deployments already run.
+- `ci.yml`: the web tests run after the Python ones; side by side they ran past their timeouts.
+
 ## 2026-12-24: one CI job per PR
 
 - `.github/workflows/ci.yml`: one Linux job with parallel steps replaces the separate jobs a PR waited for.

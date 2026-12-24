@@ -373,7 +373,7 @@ def _each(
         yield result, str(job.get("model") or model or role)
 
 
-def _through_restarts(call: Callable[[], _T]) -> _T:
+def _through_restarts[T](call: Callable[[], T]) -> T:
     """`call`, tried again every `RESTART_POLL` seconds while strata-models is down, for up to `RESTART_WAIT`."""
     end = time.monotonic() + RESTART_WAIT
     while True:

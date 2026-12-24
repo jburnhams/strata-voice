@@ -21,7 +21,7 @@ scripts/check                              # lint, format, types, lockfile, unit
 diff-cover coverage.xml --compare-branch origin/main    # after `--cov-report=xml`: coverage of just the lines your change touches
 ```
 
-A PR waits for one job: `.github/workflows/ci.yml` (Linux, Python 3.13), with parallel steps; add checks there, not as new jobs. `extended.yml` runs other platforms, which nothing waits for; a failure there is still one to fix.
+A PR waits for one job: `.github/workflows/ci.yml` (Linux, Python 3.13), which runs the test suites one after another; add checks there, not as new jobs. `extended.yml` runs other platforms, which nothing waits for; a failure there is still one to fix.
 
 ## Layout
 
