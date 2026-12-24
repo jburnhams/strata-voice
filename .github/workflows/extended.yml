@@ -1,0 +1,137 @@
+# Other platforms and older Pythons. Nothing (a merge, a release) waits for this workflow, so it can queue as long as it
+# likes. A failure here is still a real failure to fix.
+name: Extended
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  schedule:
+    - cron: '0 5 * * 1'
+  workflow_dispatch:
+
+concurrency:
+  group: extended-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  platform:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os:
+        - windows-latest
+        - macos-latest
+    steps:
+    - uses: actions/checkout@v7
+    - uses: astral-sh/setup-uv@v7
+      with:
+        python-version: '3.13'
+        enable-cache: true
+    - name: Install espeak-ng
+      if: (runner.os != 'Windows') && runner.os != 'macOS'
+      run: sudo apt-get update -q && sudo apt-get install -y -q espeak-ng
+    - name: Install espeak-ng (Windows, the project's MSI)
+      if: runner.os == 'Windows'
+      shell: pwsh
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        gh release download --repo espeak-ng/espeak-ng --pattern '*.msi' --dir "$env:RUNNER_TEMP\espeak"
+        $msi = Get-ChildItem "$env:RUNNER_TEMP\espeak\*.msi" | Sort-Object { $_.Name -notmatch 'x64' } | Select-Object -First 1
+        Start-Process msiexec.exe -Wait -ArgumentList '/i', "`"$($msi.FullName)`"", '/qn'
+        "C:\Program Files\eSpeak NG" | Out-File -Append -Encoding utf8 $env:GITHUB_PATH
+    - name: Install ffmpeg
+      shell: bash
+      run: |
+        if command -v ffmpeg >/dev/null && command -v ffprobe >/dev/null; then ffmpeg -version | head -1; exit 0; fi
+        case "${{ runner.os }}" in
+          Linux) sudo apt-get update -q && sudo apt-get install -y -q ffmpeg ;;
+          Windows)
+            if choco install ffmpeg -y --no-progress && [ -x /c/ProgramData/chocolatey/bin/ffmpeg.exe ]; then
+              echo "C:\ProgramData\chocolatey\bin" >> "$GITHUB_PATH"
+            else
+              curl -fsSL --retry 4 -o "$RUNNER_TEMP/ffmpeg.zip" https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip
+              unzip -q "$RUNNER_TEMP/ffmpeg.zip" -d "$RUNNER_TEMP/ffmpeg"
+              cygpath -w "$RUNNER_TEMP/ffmpeg/ffmpeg-master-latest-win64-gpl/bin" >> "$GITHUB_PATH"
+            fi ;;
+        esac
+      if: runner.os != 'macOS'
+    - name: ffmpeg is installed
+      shell: bash
+      run: ffmpeg -version | head -1 && ffprobe -version | head -1
+      if: runner.os != 'macOS'
+    - name: Install espeak-ng
+      run: brew install espeak-ng
+      if: runner.os == 'macOS'
+    - name: Install ffmpeg
+      shell: bash
+      run: |
+        if command -v ffmpeg >/dev/null && command -v ffprobe >/dev/null; then ffmpeg -version | head -1; exit 0; fi
+        brew install ffmpeg
+      if: runner.os == 'macOS'
+    - name: ffmpeg is installed
+      shell: bash
+      run: ffmpeg -version | head -1 && ffprobe -version | head -1
+      if: runner.os == 'macOS'
+    - run: uv sync --locked
+    - run: uv run --no-sync pytest tests/unit -n auto
+    - if: ${{ !cancelled() }}
+      run: uv run --no-sync pytest tests/integration -n auto --durations=10
+  older-python:
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v7
+    - uses: astral-sh/setup-uv@v7
+      with:
+        python-version: '3.13'
+        enable-cache: true
+    - name: Install espeak-ng
+      run: sudo apt-get update -q && sudo apt-get install -y -q espeak-ng
+    - name: Install ffmpeg
+      shell: bash
+      run: |
+        if command -v ffmpeg >/dev/null && command -v ffprobe >/dev/null; then ffmpeg -version | head -1; exit 0; fi
+        case "${{ runner.os }}" in
+          Linux) sudo apt-get update -q && sudo apt-get install -y -q ffmpeg ;;
+          Windows)
+            if choco install ffmpeg -y --no-progress && [ -x /c/ProgramData/chocolatey/bin/ffmpeg.exe ]; then
+              echo "C:\ProgramData\chocolatey\bin" >> "$GITHUB_PATH"
+            else
+              curl -fsSL --retry 4 -o "$RUNNER_TEMP/ffmpeg.zip" https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip
+              unzip -q "$RUNNER_TEMP/ffmpeg.zip" -d "$RUNNER_TEMP/ffmpeg"
+              cygpath -w "$RUNNER_TEMP/ffmpeg/ffmpeg-master-latest-win64-gpl/bin" >> "$GITHUB_PATH"
+            fi ;;
+        esac
+    - name: ffmpeg is installed
+      shell: bash
+      run: ffmpeg -version | head -1 && ffprobe -version | head -1
+    - name: pgvector for the Postgres checks
+      run: |
+        ls /usr/lib/postgresql/*/bin/initdb || (sudo apt-get update && sudo apt-get install -y postgresql)
+        v=$(basename "$(dirname "$(dirname "$(ls -d /usr/lib/postgresql/*/bin/initdb | tail -1)")")")
+        sudo apt-get update -q && sudo apt-get install -y -q "postgresql-$v-pgvector"
+    - name: Python 3.11 dependencies
+      run: uv sync --locked --python 3.11
+    - name: Python 3.11 tests
+      run: |-
+        uv run --no-sync pytest tests/unit -n auto
+        uv run --no-sync pytest tests/integration -n auto --durations=10
+    - if: ${{ !cancelled() }}
+      name: Python 3.12 dependencies
+      run: uv sync --locked --python 3.12
+    - if: ${{ !cancelled() }}
+      name: Python 3.12 tests
+      run: |-
+        uv run --no-sync pytest tests/unit -n auto
+        uv run --no-sync pytest tests/integration -n auto --durations=10
+  audit:
+    name: Dependency audit (weekly)
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v7
+    - uses: astral-sh/setup-uv@v7
+    - run: uv audit --locked
